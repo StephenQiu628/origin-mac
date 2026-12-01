@@ -1,0 +1,9 @@
+[package]
+name = "opju-core"
+version = "0.1.0"
+edition = "2021"
+description = "Clean-room Rust parser for OriginLab .opju (CPYU + FPC + LZ4) scientific project files"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

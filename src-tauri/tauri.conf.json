@@ -1,0 +1,69 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OriginMac",
+  "version": "0.1.0",
+  "identifier": "com.originmac.scientific",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "OriginMac — Scientific Graphing & Data Analysis",
+        "width": 1480,
+        "height": 920,
+        "minWidth": 1080,
+        "minHeight": 700,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "app"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["opju"],
+        "name": "Origin Unicode Project",
+        "description": "OriginLab Unicode Scientific Project File",
+        "role": "Editor",
+        "mimeType": "application/x-origin-project"
+      },
+      {
+        "ext": ["opj"],
+        "name": "Origin Legacy Project",
+        "description": "OriginLab Legacy Scientific Project File",
+        "role": "Viewer",
+        "mimeType": "application/x-origin-legacy"
+      },
+      {
+        "ext": ["omac"],
+        "name": "OriginMac Project",
+        "description": "OriginMac Native Scientific Project",
+        "role": "Editor",
+        "mimeType": "application/json"
+      }
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}
