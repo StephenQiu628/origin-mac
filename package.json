@@ -1,16 +1,17 @@
 {
   "name": "origin-mac",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview --host 127.0.0.1 --port 5173",
-    "tauri:dev": "npx -y @tauri-apps/cli@latest dev",
-    "tauri:build": "npx -y @tauri-apps/cli@latest build",
-    "test:rust": "cargo test --manifest-path crates/opju-core/Cargo.toml"
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "test:rust": "cargo test --manifest-path crates/opju-core/Cargo.toml",
+    "test": "node --import ./scripts/opju-loader.mjs --test tests/*.test.ts tests/*.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -20,6 +21,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

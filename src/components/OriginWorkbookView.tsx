@@ -2,10 +2,12 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDownWideNarrow,
   ArrowUpWideNarrow,
+  BookOpen,
   Calculator,
   ClipboardPaste,
   Columns,
   Download,
+  FolderOpen,
   LineChart,
   Plus,
   Rows,
@@ -17,24 +19,20 @@ import type {
   DataColumn,
   MatrixBook,
   NoteWindow,
-  PlotType,
   Workbook,
   Worksheet,
 } from '../types/origin';
 import { evaluateWorksheetColumnFormula } from '../core/mathEngine';
+import { csvCell, saveBlob } from '../core/exportUtils';
 
 interface WorkbookViewProps {
   workbook: Workbook;
   selectedColumnId: string | null;
   onSelectColumn: (colId: string) => void;
   onUpdateWorkbook: (updater: (prev: Workbook) => Workbook) => void;
-  onQuickPlot: (
-    workbook: Workbook,
-    sheet: Worksheet,
-    xCol: DataColumn,
-    yCols: DataColumn[],
-    plotType: PlotType
-  ) => void;
+  onOpenPlotPreview: (workbookId: string, selectedYColIds: string[]) => void;
+  onOpenFilePicker: () => void;
+  onOpenTemplates: () => void;
 }
 
 const DESIGNATION_CYCLE: ColumnDesignation[] = ['X', 'Y', 'yEr', 'xEr', 'Z', 'Label', 'None'];
@@ -81,7 +79,9 @@ export const OriginWorkbookView: React.FC<WorkbookViewProps> = ({
   selectedColumnId,
   onSelectColumn,
   onUpdateWorkbook,
-  onQuickPlot,
+  onOpenPlotPreview,
+  onOpenFilePicker,
+  onOpenTemplates,
 }) => {
   const activeSheet =
     workbook.sheets.find((s) => s.id === workbook.activeSheetId) ?? workbook.sheets[0];
@@ -91,6 +91,7 @@ export const OriginWorkbookView: React.FC<WorkbookViewProps> = ({
     return ys.slice(0, 3);
   });
   const [selectedRowRange, setSelectedRowRange] = useState<number[]>([]);
+  const [exportMessage, setExportMessage] = useState('');
 
   if (!activeSheet) return null;
 
@@ -117,21 +118,17 @@ export const OriginWorkbookView: React.FC<WorkbookViewProps> = ({
   };
 
   const applyColumnFormula = (col: DataColumn, expr: string) => {
-    updateSheet((s) => {
-      const computed = expr.trim() ? evaluateWorksheetColumnFormula(s, expr) : col.values;
-      return {
-        ...s,
-        columns: s.columns.map((c) =>
-          c.id === col.id
-            ? {
-                ...c,
-                formula: expr,
-                values: expr.trim() && computed.length ? computed : c.values,
-              }
-            : c
-        ),
-      };
-    });
+    try {
+      const computed = expr.trim() ? evaluateWorksheetColumnFormula(activeSheet, expr) : col.values;
+      updateSheet((sheet) => ({
+        ...sheet,
+        columns: sheet.columns.map((c) => c.id === col.id
+          ? { ...c, formula: expr, values: computed } : c),
+      }));
+      setExportMessage(`已更新 ${col.shortName} 列公式`);
+    } catch (error) {
+      setExportMessage(`列公式未应用：${error instanceof Error ? error.message : String(error)}`);
+    }
   };
 
   const addColumn = () => {
@@ -285,35 +282,36 @@ export const OriginWorkbookView: React.FC<WorkbookViewProps> = ({
     }
   };
 
-  const exportSheetCsv = () => {
+  const exportSheetCsv = async () => {
     const headerRow = activeSheet.columns
-      .map((c) => `${c.longName || c.shortName}${c.units ? ` (${c.units})` : ''}`)
-      .join(',');
+      .map((c) => csvCell(`${c.longName || c.shortName}${c.units ? ` (${c.units})` : ''}`)).join(',');
     const lines = [headerRow];
-    for (let r = 0; r < rowCount; r++) {
-      const row = activeSheet.columns.map((c) => {
-        const v = c.values[r];
-        return v === null || v === undefined ? '' : String(v);
-      });
-      if (row.some((x) => x !== '')) lines.push(row.join(','));
+    const length = Math.max(0, ...activeSheet.columns.map((c) => c.values.length));
+    for (let r = 0; r < length; r++) {
+      lines.push(activeSheet.columns.map((c) => csvCell(c.values[r])).join(','));
     }
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${workbook.name}_${activeSheet.name}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      const blob = new Blob(['\uFEFF', lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const path = await saveBlob(blob, `${workbook.name}_${activeSheet.name}.csv`, 'csv');
+      setExportMessage(path ? `已保存：${path}` : '已取消导出');
+    } catch (error) {
+      setExportMessage(`导出失败：${error instanceof Error ? error.message : String(error)}`);
+    }
   };
 
-  const triggerPlot = (plotType: PlotType) => {
+  const isSheetEmpty = activeSheet.columns.every((c) =>
+    c.values.every((v) => v === null || v === '')
+  );
+
+  const openPreview = () => {
     const xCol = activeSheet.columns.find((c) => c.designation === 'X') ?? activeSheet.columns[0];
-    let yCols = activeSheet.columns.filter((c) => selectedColIds.includes(c.id) && c.id !== xCol?.id);
-    if (yCols.length === 0) {
-      yCols = activeSheet.columns.filter((c) => c.id !== xCol?.id && c.designation === 'Y');
+    let yIds = selectedColIds.filter((id) => id !== xCol?.id);
+    if (yIds.length === 0) {
+      yIds = activeSheet.columns
+        .filter((c) => c.id !== xCol?.id && c.designation === 'Y')
+        .map((c) => c.id);
     }
-    if (!xCol || yCols.length === 0) return;
-    onQuickPlot(workbook, activeSheet, xCol, yCols, plotType);
+    onOpenPlotPreview(workbook.id, yIds);
   };
 
   const toggleSelectColForPlot = (colId: string, multi: boolean) => {
@@ -326,32 +324,18 @@ export const OriginWorkbookView: React.FC<WorkbookViewProps> = ({
 
   return (
     <div className="workbook-container">
+      {exportMessage && <div role="status" className="export-status">{exportMessage}</div>}
       {/* Worksheet Mini Toolbar */}
       <div className="workbook-subbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
           <button
-            id="wb-quick-plot-line"
+            id="wb-open-plot-preview"
             className="tb-btn primary"
             style={{ height: 25, fontSize: 11 }}
-            onClick={() => triggerPlot('line_symbol')}
-            title="以选中列一键生成 Origin 科研点线图"
+            onClick={openPreview}
+            title="打开绘图设置与实时预览，确认后再加入左侧工程目录"
           >
-            <LineChart size={13} /> 一键作图
-          </button>
-          <button
-            className="tb-btn subtle-outline"
-            style={{ height: 25, fontSize: 11 }}
-            onClick={() => triggerPlot('stacked_offset')}
-            title="生成 Y 轴偏移堆叠瀑布图"
-          >
-            堆叠谱图
-          </button>
-          <button
-            className="tb-btn subtle-outline"
-            style={{ height: 25, fontSize: 11 }}
-            onClick={() => triggerPlot('column')}
-          >
-            柱状图
+            <LineChart size={13} /> 绘图预览...
           </button>
           <div className="toolbar-sep" />
           <button className="tb-btn" style={{ height: 25 }} onClick={addColumn} title="添加新列">
@@ -395,6 +379,21 @@ export const OriginWorkbookView: React.FC<WorkbookViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Calm Empty-Sheet Quick Start Bar (disappears automatically once data is entered/imported) */}
+      {isSheetEmpty && (
+        <div className="empty-sheet-hint-bar">
+          <span>当前为空白工作表：可直接输入或粘贴数据、将 <strong>.opju / .csv / .xlsx</strong> 拖入窗口，或</span>
+          <div style={{ display: 'inline-flex', gap: 6, flexShrink: 0 }}>
+            <button className="tb-btn subtle-outline" style={{ height: 24, fontSize: 11 }} onClick={onOpenFilePicker}>
+              <FolderOpen size={12} /> 导入 .opju / 数据
+            </button>
+            <button className="tb-btn" style={{ height: 24, fontSize: 11 }} onClick={onOpenTemplates}>
+              <BookOpen size={12} /> 加载科研示例学习...
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Origin 5-Row Metadata + Data Grid */}
       <div className="sheet-grid-scroll">
@@ -572,8 +571,13 @@ export const OriginWorkbookView: React.FC<WorkbookViewProps> = ({
                       <td key={`${col.id}_${rIdx}`} className={isMasked ? 'masked-cell' : undefined}>
                         <input
                           className={`sheet-cell-input ${isText ? 'is-text' : ''}`}
-                          value={val === null || val === undefined ? '' : String(val)}
-                          onChange={(e) => {
+                          key={String(val ?? '')}
+                          defaultValue={val === null || val === undefined ? '' : String(val)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') { e.currentTarget.value = String(val ?? ''); e.currentTarget.blur(); }
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                          }}
+                          onBlur={(e) => {
                             const raw = e.target.value;
                             updateCol(col.id, (c) => {
                               const nextVals = [...c.values];
@@ -582,7 +586,7 @@ export const OriginWorkbookView: React.FC<WorkbookViewProps> = ({
                                 nextVals[rIdx] = null;
                               } else {
                                 const num = Number(raw);
-                                nextVals[rIdx] = !Number.isNaN(num) ? num : raw;
+                                nextVals[rIdx] = Number.isFinite(num) ? num : raw;
                               }
                               return { ...c, values: nextVals };
                             });

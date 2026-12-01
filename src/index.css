@@ -1115,3 +1115,318 @@ td.masked-cell .sheet-cell-input {
 .origin-report-table tr:last-child td {
   border-bottom: 2px solid #111827;
 }
+
+/* ==================== Refined Single Unified macOS Native Toolbar ==================== */
+.mac-unified-toolbar {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto minmax(120px, 1fr);
+  align-items: center;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--bg-toolbar);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border-subtle);
+  gap: 10px;
+  z-index: 35;
+}
+
+/* Reserve exact safe area for real macOS Overlay traffic lights when running inside Tauri */
+.mac-unified-toolbar.is-tauri-mac {
+  padding-left: 80px;
+}
+
+.unified-tb-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.unified-tb-center {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.unified-tb-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.tb-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.tb-icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.tb-icon-btn.active {
+  background: var(--bg-active);
+  color: var(--accent-blue);
+}
+
+.unified-project-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.project-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-format-tag {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: hsla(189, 85%, 36%, 0.12);
+  color: var(--accent-teal);
+  flex-shrink: 0;
+}
+
+/* Multi-level Project Explorer Enhancements */
+.tree-folder-row.folder-selected {
+  background: hsla(211, 100%, 48%, 0.09);
+  color: var(--text-primary);
+}
+.tree-folder-row.folder-drop-target {
+  background: hsla(211, 100%, 48%, 0.18);
+  outline: 1.5px dashed var(--accent-blue);
+}
+.tree-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.tree-folder-row:hover .tree-row-actions,
+.tree-item-row:hover .tree-mini-btn.item-del {
+  opacity: 1;
+}
+.tree-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+}
+.tree-mini-btn.item-del {
+  opacity: 0;
+}
+.tree-mini-btn:hover {
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--text-primary);
+}
+.tree-item-row.active .tree-mini-btn {
+  color: rgba(255, 255, 255, 0.85);
+}
+.tree-inline-input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  font-size: 12px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--accent-blue);
+  outline: none;
+  background: #ffffff;
+}
+.sidebar-footer-tip {
+  padding: 6px 10px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-faint);
+  text-align: center;
+}
+
+/* Calm Empty-Sheet Quick Start Strip */
+.empty-sheet-hint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background: hsl(212, 65%, 97%);
+  border-bottom: 1px solid hsl(212, 45%, 88%);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+}
+.empty-center-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  background: var(--bg-panel);
+  padding: 32px;
+}
+
+/* Interactive Plot Preview Modal */
+.plot-preview-grid {
+  display: grid;
+  grid-template-columns: 356px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.plot-preview-controls {
+  padding: 14px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.plot-preview-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--bg-canvas-stage);
+  overflow: auto;
+  gap: 10px;
+}
+.plot-preview-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.85);
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+}
+.plot-preview-canvas-box {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+.plot-preview-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 360px;
+  background: #ffffff;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 24px;
+}
+.plot-type-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.plot-type-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.plot-type-card:hover {
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+.plot-type-card.active {
+  border-color: var(--accent-blue);
+  background: var(--bg-active);
+  color: var(--accent-blue);
+  font-weight: 700;
+}
+.y-col-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 112px;
+  overflow-y: auto;
+}
+.y-col-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-faint);
+  background: #ffffff;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.y-col-chip.checked {
+  border-color: hsla(211, 100%, 48%, 0.4);
+  background: hsla(211, 100%, 48%, 0.06);
+}
+.mac-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--bg-panel-subtle);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* On-Demand Template Gallery Modal Cards */
+.template-modal-card {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel-subtle);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.template-modal-card:hover {
+  border-color: var(--accent-blue);
+  background: hsl(211, 100%, 98.5%);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Export feedback does not cover the scientific canvas. */
+.export-status { padding: 5px 12px; font-size: 11px; color: var(--text-secondary); background: var(--bg-panel-subtle); overflow-wrap: anywhere; }
+.mac-statusbar > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mac-statusbar > span:last-child { flex-shrink: 0; margin-left: 12px; }
+.graph-paper-card { flex-shrink: 0; }
+.graph-paper-viewport { align-items: safe center; justify-content: safe center; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+
+.analysis-error { padding: 10px 12px; color: #a12622; background: #fff1ed; font-size: 12px; overflow-wrap: anywhere; }
+
+.tree-item-row { touch-action: none; user-select: none; }
+.tree-item-row[data-dragging] { opacity: 0.55; cursor: grabbing; }

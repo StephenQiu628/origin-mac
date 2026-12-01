@@ -34,6 +34,11 @@ import {
   parseOriginRichText,
 } from '../core/palettesAndPresets';
 import { formatSciNumber } from '../core/mathEngine';
+import { graphPngBlob, saveBlob, serializeGraphSvg } from '../core/exportUtils';
+import { createAxisTransform, generateTicks, splitMappedSegments, visibleAxisIntervals } from '../core/graphGeometry';
+import { barGroupWidth, categoryLabels, collectCurvePoints, errorBarSegments, rescalePlotLayer, resolvePlotColumns } from '../core/plotData';
+import { layoutFitTable } from '../core/fitTableLayout';
+import type { RichTextSpan } from '../core/palettesAndPresets';
 
 interface Props {
   graph: GraphPage;
@@ -43,6 +48,7 @@ interface Props {
   onSelect: (sel: InspectorSelection) => void;
   onUpdateGraph: (updater: (prev: GraphPage) => GraphPage) => void;
   onToggleMaskRow?: (workbookId: string, sheetId: string, colId: string, rowIdx: number) => void;
+  compactPreview?: boolean;
 }
 
 function strokeDashArray(style: LineStyleType | undefined, width = 1.5): string | undefined {
@@ -61,6 +67,7 @@ function strokeDashArray(style: LineStyleType | undefined, width = 1.5): string 
 
 export const SvgRichText: React.FC<{
   text: string;
+  richSpans?: RichTextSpan[];
   x: number;
   y: number;
   fontSize: number;
@@ -72,8 +79,10 @@ export const SvgRichText: React.FC<{
   onClick?: (e: React.MouseEvent) => void;
   onDoubleClick?: (e: React.MouseEvent) => void;
   style?: React.CSSProperties;
+  dataAxisPart?: 'y2-title' | 'y2-label';
 }> = ({
   text,
+  richSpans,
   x,
   y,
   fontSize,
@@ -85,8 +94,9 @@ export const SvgRichText: React.FC<{
   onClick,
   onDoubleClick,
   style,
+  dataAxisPart,
 }) => {
-  const spans = useMemo(() => parseOriginRichText(text), [text]);
+  const spans = useMemo(() => richSpans ?? parseOriginRichText(text), [text, richSpans]);
   return (
     <text
       x={x}
@@ -96,7 +106,9 @@ export const SvgRichText: React.FC<{
       fontFamily={fontFamily}
       fontWeight={fontWeight}
       textAnchor={textAnchor}
+      xmlSpace={richSpans ? 'preserve' : undefined}
       transform={transform}
+      data-axis-part={dataAxisPart}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       style={{ cursor: 'pointer', ...style }}
@@ -138,7 +150,7 @@ export const SvgRichText: React.FC<{
   );
 };
 
-export function renderOriginSymbol(
+function renderOriginSymbol(
   shape: SymbolShape,
   cx: number,
   cy: number,
@@ -260,149 +272,53 @@ function buildSmoothSvgPath(pts: { x: number; y: number }[], mode: 'straight' | 
   return d;
 }
 
-function createAxisTransform(axis: AxisConfig, pxStart: number, pxEnd: number) {
-  const forward = (val: number): number => {
-    const brk = axis.axisBreak;
-    if (axis.scale === 'log10') {
-      const safeMin = Math.max(axis.min, 1e-12);
-      const safeMax = Math.max(axis.max, safeMin * 10);
-      const safeV = Math.max(val, safeMin * 0.1);
-      let t = (Math.log10(safeV) - Math.log10(safeMin)) / (Math.log10(safeMax) - Math.log10(safeMin));
-      if (axis.reversed) t = 1 - t;
-      return pxStart + t * (pxEnd - pxStart);
-    }
-    if (axis.scale === 'ln') {
-      const safeMin = Math.max(axis.min, 1e-12);
-      const safeMax = Math.max(axis.max, safeMin * Math.E);
-      const safeV = Math.max(val, safeMin * 0.1);
-      let t = (Math.log(safeV) - Math.log(safeMin)) / (Math.log(safeMax) - Math.log(safeMin));
-      if (axis.reversed) t = 1 - t;
-      return pxStart + t * (pxEnd - pxStart);
-    }
-    // Linear with optional Origin Axis Break
-    if (brk?.enabled && brk.from < brk.to && brk.from > axis.min && brk.to < axis.max) {
-      const splitRatio = Math.min(0.85, Math.max(0.15, brk.positionPct / 100));
-      let t: number;
-      if (val <= brk.from) {
-        t = ((val - axis.min) / (brk.from - axis.min)) * (splitRatio - 0.025);
-      } else if (val >= brk.to) {
-        t =
-          splitRatio +
-          0.025 +
-          ((val - brk.to) / (axis.max - brk.to)) * (1 - splitRatio - 0.025);
-      } else {
-        t = splitRatio;
-      }
-      if (axis.reversed) t = 1 - t;
-      return pxStart + t * (pxEnd - pxStart);
-    }
-
-    const span = axis.max - axis.min || 1;
-    let t = (val - axis.min) / span;
-    if (axis.reversed) t = 1 - t;
-    return pxStart + t * (pxEnd - pxStart);
-  };
-
-  const invert = (px: number): number => {
-    let t = (px - pxStart) / (pxEnd - pxStart || 1);
-    if (axis.reversed) t = 1 - t;
-    if (axis.scale === 'log10') {
-      const lMin = Math.log10(Math.max(axis.min, 1e-12));
-      const lMax = Math.log10(Math.max(axis.max, 1e-11));
-      return Math.pow(10, lMin + t * (lMax - lMin));
-    }
-    if (axis.scale === 'ln') {
-      const lMin = Math.log(Math.max(axis.min, 1e-12));
-      const lMax = Math.log(Math.max(axis.max, 1e-11));
-      return Math.exp(lMin + t * (lMax - lMin));
-    }
-    return axis.min + t * (axis.max - axis.min);
-  };
-
-  return { forward, invert };
-}
-
-function computeNiceStep(min: number, max: number, targetTicks = 5): number {
-  const span = Math.abs(max - min);
-  if (span <= 0) return 1;
-  const raw = span / Math.max(targetTicks, 2);
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const norm = raw / mag;
-  const nice = norm < 1.5 ? 1 : norm < 3.2 ? 2 : norm < 7 ? 5 : 10;
-  return nice * mag;
-}
-
-function generateTicks(axis: AxisConfig): { majors: number[]; minors: number[] } {
-  const majors: number[] = [];
-  const minors: number[] = [];
-
-  if (axis.scale === 'log10') {
-    const safeMin = Math.max(axis.min, 1e-12);
-    const safeMax = Math.max(axis.max, safeMin * 1.5);
-    const kStart = Math.floor(Math.log10(safeMin));
-    const kEnd = Math.ceil(Math.log10(safeMax));
-    for (let k = kStart; k <= kEnd; k++) {
-      const base = Math.pow(10, k);
-      if (base >= safeMin * 0.999 && base <= safeMax * 1.001) {
-        majors.push(base);
-      }
-      if (axis.minorTicks > 0) {
-        for (let m = 2; m <= 9; m++) {
-          const mv = m * base;
-          if (mv > safeMin && mv < safeMax) minors.push(mv);
-        }
-      }
-    }
-    return { majors, minors };
-  }
-
-  const step =
-    axis.majorStep && axis.majorStep > 0
-      ? axis.majorStep
-      : computeNiceStep(axis.min, axis.max, 5);
-  const first = Math.ceil(axis.min / step - 1e-9) * step;
-  const brk = axis.axisBreak;
-
-  for (let v = first; v <= axis.max + step * 1e-7; v += step) {
-    const cleanV = Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(10));
-    if (brk?.enabled && cleanV > brk.from && cleanV < brk.to) continue;
-    if (cleanV >= axis.min - step * 1e-6 && cleanV <= axis.max + step * 1e-6) {
-      majors.push(cleanV);
-    }
-  }
-
-  if (axis.minorTicks > 0) {
-    const subStep = step / (axis.minorTicks + 1);
-    for (let v = first - step; v <= axis.max + step; v += step) {
-      for (let m = 1; m <= axis.minorTicks; m++) {
-        const mv = v + m * subStep;
-        if (brk?.enabled && mv > brk.from && mv < brk.to) continue;
-        if (mv > axis.min && mv < axis.max) minors.push(mv);
-      }
-    }
-  }
-  return { majors, minors };
-}
-
 function formatAxisTick(val: number, axis: AxisConfig): string {
+  const span = axis.max - axis.min;
+  // Tick labels must distinguish a narrow variation on a large DC offset.
+  const digits = Math.max(6, Math.min(16, Number.isFinite(span) && span > 0 && val !== 0
+    ? Math.ceil(Math.log10(Math.abs(val)) - Math.log10(span)) + 3 : 6));
   if (axis.scale === 'log10') {
-    const exp = Math.round(Math.log10(val));
+    const logValue = Math.log10(val);
+    const nearestPower = Math.round(logValue);
+    const isPower = val === 10 ** nearestPower;
+    const exp = isPower ? nearestPower : Math.floor(logValue);
     if (axis.tickFormat === 'scientific_sup' || Math.abs(exp) >= 4) {
-      return `10^{${exp}}`;
+      const [coefficient, scientificExponent] = val.toExponential(digits - 1).split('e');
+      return isPower ? `10^{${exp}}` : `${Number(coefficient)}×10^{${Number(scientificExponent)}}`;
     }
-    return Number(val.toPrecision(6)).toString();
+    return Number(val.toPrecision(digits)).toString();
   }
   if (axis.tickFormat === 'scientific_sup' && val !== 0) {
-    const exp = Math.floor(Math.log10(Math.abs(val)));
-    const mant = val / Math.pow(10, exp);
-    return `${Number(mant.toFixed(1))}×10^{${exp}}`;
+    const [mantissa, exponent] = val.toExponential(digits - 1).split('e');
+    return `${Number(mantissa)}×10^{${Number(exponent)}}`;
   }
   if (axis.tickFormat === 'fixed_1') return val.toFixed(1);
   if (axis.tickFormat === 'fixed_2') return val.toFixed(2);
   if (Math.abs(val) >= 1e5 || (Math.abs(val) > 0 && Math.abs(val) < 1e-3)) {
-    return val.toExponential(1);
+    return val.toExponential(digits - 1);
   }
-  return Number(val.toPrecision(6)).toString();
+  return Number(val.toPrecision(digits)).toString();
+}
+
+function rightAxisDecoration(graph: GraphPage, layer: GraphLayer) {
+  const scale = layer.isInset ? 0.78 : 1;
+  const tickFontSize = graph.baseFontSize * 0.92 * scale;
+  const titleFontSize = graph.baseFontSize * 1.08 * scale;
+  const y2 = layer.y2Axis;
+  const outsideTick = y2 && (y2.tickDir === 'out' || y2.tickDir === 'both') ? (layer.isInset ? 5 : 7) : 0;
+  // Conservative glyph advances work during SSR/export as well as in the native WebView.
+  // Reserve the complete label width; shortening labels would hide numerical precision.
+  const labelWidth = y2?.showLabels ? generateTicks(y2).majors.reduce((widest, value) => {
+    const width = parseOriginRichText(formatAxisTick(value, y2)).reduce((total, span) => total +
+      Array.from(span.text).reduce((sum, char) => sum + (char === '\u200b' ? 0 : char.codePointAt(0)! > 255 ? 1.1 : /[MWmw@%]/.test(char) ? 0.9 : 0.65), 0)
+      * tickFontSize * (span.mode === 'sup' || span.mode === 'sub' ? 0.73 : 1), 0);
+    return Math.max(widest, width);
+  }, 0) : 0;
+  const labelOffset = outsideTick + 6;
+  const titleOffset = Math.max(layer.isInset ? 32 : 54, labelOffset + labelWidth + titleFontSize + 8);
+  const margin = !y2 ? 0 : y2.title ? titleOffset + titleFontSize * 0.5 + 12
+    : (y2.showLabels ? labelOffset + labelWidth : outsideTick) + 12;
+  return { titleOffset, margin };
 }
 
 function interpolatePaletteColor(paletteColors: string[], t01: number): string {
@@ -433,8 +349,11 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
   onSelect,
   onUpdateGraph,
   onToggleMaskRow,
+  compactPreview = false,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const [exportMessage, setExportMessage] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [activeTool, setActiveTool] = useState<CanvasToolId>('pointer');
   const [zoomScale, setZoomScale] = useState<number>(1);
   const [cursorReadout, setCursorReadout] = useState<{
@@ -465,16 +384,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
       : "Arial, 'Helvetica Neue', Inter, sans-serif";
 
   // Helper to lookup column arrays
-  const resolveCurveData = (curve: CurvePlot) => {
-    const wb = workbooks.find((w) => w.id === curve.workbookId);
-    const sh = wb?.sheets.find((s) => s.id === curve.sheetId) ?? wb?.sheets[0];
-    const xCol = sh?.columns.find((c) => c.id === curve.xColId);
-    const yCol = sh?.columns.find((c) => c.id === curve.yColId);
-    const yErrCol = curve.yErrColId
-      ? sh?.columns.find((c) => c.id === curve.yErrColId)
-      : undefined;
-    return { wb, sh, xCol, yCol, yErrCol };
-  };
+  const resolveCurveData = (curve: CurvePlot) => resolvePlotColumns(curve, workbooks);
 
   const clientToSvgPoint = (e: React.MouseEvent): { x: number; y: number } | null => {
     const svg = svgRef.current;
@@ -486,85 +396,35 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
     };
   };
 
-  const getLayerPixelRect = (layer: GraphLayer) => ({
-    x0: (layer.bounds.left / 100) * graph.widthPx,
-    y0: (layer.bounds.top / 100) * graph.heightPx,
-    w: (layer.bounds.width / 100) * graph.widthPx,
-    h: (layer.bounds.height / 100) * graph.heightPx,
-  });
+  const getLayerPixelRect = (layer: GraphLayer) => {
+    const x0 = (layer.bounds.left / 100) * graph.widthPx;
+    const requestedWidth = (layer.bounds.width / 100) * graph.widthPx;
+    // The same fitted rectangle drives curves, clipping, annotations and mouse coordinates.
+    const availableWidth = graph.widthPx - x0 - rightAxisDecoration(graph, layer).margin;
+    return { x0, y0: (layer.bounds.top / 100) * graph.heightPx,
+      w: layer.y2Axis ? Math.max(1, Math.min(requestedWidth, availableWidth)) : requestedWidth,
+      h: (layer.bounds.height / 100) * graph.heightPx };
+  };
 
   const rescaleActiveLayer = () => {
-    onUpdateGraph((prev) => ({
-      ...prev,
-      layers: prev.layers.map((layer) => {
-        if (layer.id !== prev.activeLayerId) return layer;
-        if (layer.matrixSourceId) return layer;
-        let xMin = Infinity,
-          xMax = -Infinity,
-          yMin = Infinity,
-          yMax = -Infinity;
-
-        for (const cv of layer.curves) {
-          if (!cv.visible || cv.useRightY) continue;
-          const { xCol, yCol } = resolveCurveData(cv);
-          if (!xCol || !yCol) continue;
-          const len = Math.min(xCol.values.length, yCol.values.length);
-          for (let i = 0; i < len; i++) {
-            const xv = typeof xCol.values[i] === 'number' ? (xCol.values[i] as number) : i;
-            const yvRaw = yCol.values[i];
-            if (typeof yvRaw !== 'number' || !Number.isFinite(yvRaw)) continue;
-            const yv = yvRaw + (cv.yOffset || 0);
-            if (Number.isFinite(xv)) {
-              if (layer.xAxis.scale !== 'log10' || xv > 0) {
-                xMin = Math.min(xMin, xv);
-                xMax = Math.max(xMax, xv);
-              }
-            }
-            if (layer.yAxis.scale !== 'log10' || yv > 0) {
-              yMin = Math.min(yMin, yv);
-              yMax = Math.max(yMax, yv);
-            }
-          }
-        }
-        if (!Number.isFinite(xMin) || !Number.isFinite(yMin)) return layer;
-
-        const nextXMin =
-          layer.xAxis.scale === 'log10' ? xMin * 0.8 : xMin - (xMax - xMin || 1) * 0.04;
-        const nextXMax =
-          layer.xAxis.scale === 'log10' ? xMax * 1.25 : xMax + (xMax - xMin || 1) * 0.04;
-        const nextYMin =
-          layer.yAxis.scale === 'log10'
-            ? yMin * 0.8
-            : yMin >= 0 && yMin < (yMax - yMin) * 0.15
-            ? 0
-            : yMin - (yMax - yMin || 1) * 0.06;
-        const nextYMax =
-          layer.yAxis.scale === 'log10' ? yMax * 1.25 : yMax + (yMax - yMin || 1) * 0.1;
-
-        return {
-          ...layer,
-          xAxis: { ...layer.xAxis, min: Number(nextXMin.toPrecision(4)), max: Number(nextXMax.toPrecision(4)), majorStep: undefined },
-          yAxis: { ...layer.yAxis, min: Number(nextYMin.toPrecision(4)), max: Number(nextYMax.toPrecision(4)), majorStep: undefined },
-        };
-      }),
-    }));
+    onUpdateGraph(prev => ({ ...prev, layers: prev.layers.map(layer =>
+      layer.id === prev.activeLayerId ? rescalePlotLayer(layer, workbooks) : layer) }));
   };
 
   const addInsetLayer = () => {
     onUpdateGraph((prev) => {
-      const mainLayer = prev.layers[0];
+      const mainLayer = prev.layers.find(layer => layer.id === prev.activeLayerId) ?? prev.layers[0];
       if (!mainLayer) return prev;
       const newId = `ly_inset_${Date.now()}`;
-      const xSpan = mainLayer.xAxis.max - mainLayer.xAxis.min;
-      const ySpan = mainLayer.yAxis.max - mainLayer.yAxis.min;
-      const insetXMin =
-        mainLayer.xAxis.scale === 'log10'
-          ? mainLayer.xAxis.min * 2
-          : mainLayer.xAxis.min + xSpan * 0.15;
-      const insetXMax =
-        mainLayer.xAxis.scale === 'log10'
-          ? Math.sqrt(mainLayer.xAxis.min * mainLayer.xAxis.max)
-          : mainLayer.xAxis.min + xSpan * 0.45;
+      const insetAxis = (axis: AxisConfig, start: number, end: number): AxisConfig => {
+        const transform = createAxisTransform({ ...axis, reversed: false }, 0, 1);
+        return { ...axis, title: '', min: transform.invert(start), max: transform.invert(end),
+          majorStep: undefined, axisBreak: undefined, lineWidth: 1.15 };
+      };
+      const insetX = insetAxis(mainLayer.xAxis, 0.15, 0.45);
+      const insetY = insetAxis(mainLayer.yAxis, 0.05, 0.55);
+      const insetY2 = mainLayer.y2Axis ? insetAxis(mainLayer.y2Axis, 0.05, 0.55) : undefined;
+      if (![insetX, insetY, ...(insetY2 ? [insetY2] : [])].every(axis => Number.isFinite(axis.min) && Number.isFinite(axis.max) && axis.min < axis.max)) return prev;
 
       const insetLayer: GraphLayer = {
         id: newId,
@@ -573,28 +433,15 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
         bounds: { left: 56, top: 14, width: 33, height: 31 },
         zoomSourceRect: {
           enabled: true,
-          xMin: Number(insetXMin.toPrecision(3)),
-          xMax: Number(insetXMax.toPrecision(3)),
-          yMin: Number((mainLayer.yAxis.min + ySpan * 0.05).toPrecision(3)),
-          yMax: Number((mainLayer.yAxis.min + ySpan * 0.55).toPrecision(3)),
+          xMin: insetX.min,
+          xMax: insetX.max,
+          yMin: insetY.min,
+          yMax: insetY.max,
         },
         backgroundColor: '#ffffff',
-        xAxis: {
-          ...mainLayer.xAxis,
-          title: '',
-          min: Number(insetXMin.toPrecision(3)),
-          max: Number(insetXMax.toPrecision(3)),
-          majorStep: undefined,
-          lineWidth: 1.15,
-        },
-        yAxis: {
-          ...mainLayer.yAxis,
-          title: '',
-          min: Number((mainLayer.yAxis.min + ySpan * 0.05).toPrecision(3)),
-          max: Number((mainLayer.yAxis.min + ySpan * 0.55).toPrecision(3)),
-          majorStep: undefined,
-          lineWidth: 1.15,
-        },
+        xAxis: insetX,
+        yAxis: insetY,
+        y2Axis: insetY2,
         curves: mainLayer.curves.map((cv) => ({
           ...cv,
           id: `${cv.id}_in_${Date.now()}`,
@@ -622,54 +469,23 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
   };
 
   /* ==================== Export Vector SVG / 600 DPI PNG / Print PDF ==================== */
-  const exportSvgFile = () => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    const serializer = new XMLSerializer();
-    let source = serializer.serializeToString(svg);
-    if (!source.includes('xmlns="http://www.w3.org/2000/svg"')) {
-      source = source.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-    }
-    const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${source}`], {
-      type: 'image/svg+xml;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${graph.name}_${graph.journalPreset}.svg`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const exportHighDpiPng = (scaleFactor = 4) => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    const serializer = new XMLSerializer();
-    const svgStr = serializer.serializeToString(svg);
-    const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = graph.widthPx * scaleFactor;
-      canvas.height = graph.heightPx * scaleFactor;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.fillStyle = graph.backgroundColor || '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob((pngBlob) => {
-        if (!pngBlob) return;
-        const pngUrl = URL.createObjectURL(pngBlob);
-        const a = document.createElement('a');
-        a.href = pngUrl;
-        a.download = `${graph.name}_600DPI.png`;
-        a.click();
-        URL.revokeObjectURL(pngUrl);
-      }, 'image/png');
-      URL.revokeObjectURL(url);
-    };
-    img.src = url;
+  const exportGraph = async (format: 'svg' | 'png') => {
+    if (!svgRef.current || exporting) return;
+    setExporting(true);
+    setExportMessage('正在导出…');
+    try {
+      const source = serializeGraphSvg(svgRef.current, graph.widthPx, graph.heightPx);
+      const blob = format === 'svg'
+        ? new Blob([source], { type: 'image/svg+xml;charset=utf-8' })
+        : await graphPngBlob(source, graph.widthPx, graph.heightPx, 600);
+      const name = format === 'svg'
+        ? `${graph.name}_${graph.journalPreset}.svg`
+        : `${graph.name}_600DPI.png`;
+      const path = await saveBlob(blob, name, format);
+      setExportMessage(path ? `已保存：${path}` : '已取消导出');
+    } catch (error) {
+      setExportMessage(`导出失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally { setExporting(false); }
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
@@ -744,12 +560,11 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
         if (!xCol || !yCol) continue;
         const yAxisObj = cv.useRightY && activeLayer.y2Axis ? activeLayer.y2Axis : activeLayer.yAxis;
         const yTr = createAxisTransform(yAxisObj, y0 + h, y0);
-        const len = Math.min(xCol.values.length, yCol.values.length);
-        for (let i = 0; i < len; i++) {
-          const xv = typeof xCol.values[i] === 'number' ? (xCol.values[i] as number) : i;
-          const yRaw = yCol.values[i];
-          if (typeof yRaw !== 'number' || !Number.isFinite(yRaw)) continue;
-          const yv = yRaw + (cv.yOffset || 0);
+        if (cv.useRightY && !activeLayer.y2Axis) continue;
+        const labels = categoryLabels(xCol, activeLayer.xAxis.scale);
+        for (const point of collectCurvePoints(cv, workbooks, activeLayer.xAxis.scale, yAxisObj.scale)) {
+          if (point.masked) continue;
+          const { x: xv, y: yv, sourceY: yRaw, rowIdx: i } = point;
           const sx = xTrans.forward(xv);
           const sy = yTr.forward(yv);
           const dist = Math.hypot(sx - pt.x, sy - pt.y);
@@ -758,7 +573,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
             bestInfo = {
               svgX: sx,
               svgY: sy,
-              label: `[${wb?.name ?? ''}]${sh?.name ?? ''}!${yCol.shortName}[${i + 1}]   X = ${formatSciNumber(xv, 5)}   Y = ${formatSciNumber(yRaw, 5)}`,
+              label: `[${wb?.name ?? ''}]${sh?.name ?? ''}!${yCol.shortName}[${i + 1}]   X = ${labels?.[i] ?? formatSciNumber(xv, 5)}   Y = ${formatSciNumber(yRaw, 5)}`,
             };
           }
         }
@@ -798,8 +613,9 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
     ) {
       const xPct = Math.min(92, Math.max(4, ((pt.x - x0) / w) * 100));
       const yPct = Math.min(92, Math.max(4, ((pt.y - y0) / h) * 100));
-      const dataX = Number(xTrans.invert(pt.x).toPrecision(4));
-      const dataY = Number(yTrans.invert(pt.y).toPrecision(4));
+      const dataX = xTrans.invert(pt.x);
+      const dataY = yTrans.invert(pt.y);
+      if ((activeTool === 'add_vline' && !Number.isFinite(dataX)) || (activeTool === 'add_hline' && !Number.isFinite(dataY))) return;
       const newAnn: GraphAnnotation =
         activeTool === 'add_vline'
           ? {
@@ -879,22 +695,32 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
           const vx2 = xTrans.invert(maxPxX);
           const vy1 = yTrans.invert(maxPxY);
           const vy2 = yTrans.invert(minPxY);
+          if (![vx1, vx2, vy1, vy2].every(Number.isFinite)) { setDragBox(null); return; }
+          const y2Transform = layer.y2Axis ? createAxisTransform(layer.y2Axis, y0 + h, y0) : null;
+          const y2Values = y2Transform ? [y2Transform.invert(maxPxY), y2Transform.invert(minPxY)] : null;
+          if (y2Values && !y2Values.every(Number.isFinite)) { setDragBox(null); return; }
           onUpdateGraph((prev) => ({
             ...prev,
             layers: prev.layers.map((ly) =>
               ly.id === layer.id
                 ? {
                     ...ly,
+                    ...(ly.y2Axis && y2Values ? { y2Axis: { ...ly.y2Axis,
+                      min: Math.min(...y2Values), max: Math.max(...y2Values), majorStep: undefined,
+                      axisBreak: ly.y2Axis.axisBreak ? { ...ly.y2Axis.axisBreak, enabled: ly.y2Axis.axisBreak.enabled && ly.y2Axis.axisBreak.from > Math.min(...y2Values) && ly.y2Axis.axisBreak.to < Math.max(...y2Values) } : undefined,
+                    } } : {}),
                     xAxis: {
                       ...ly.xAxis,
-                      min: Number(Math.min(vx1, vx2).toPrecision(4)),
-                      max: Number(Math.max(vx1, vx2).toPrecision(4)),
+                      min: Math.min(vx1, vx2),
+                      max: Math.max(vx1, vx2),
+                      axisBreak: ly.xAxis.axisBreak ? { ...ly.xAxis.axisBreak, enabled: ly.xAxis.axisBreak.enabled && ly.xAxis.axisBreak.from > Math.min(vx1, vx2) && ly.xAxis.axisBreak.to < Math.max(vx1, vx2) } : undefined,
                       majorStep: undefined,
                     },
                     yAxis: {
                       ...ly.yAxis,
-                      min: Number(Math.min(vy1, vy2).toPrecision(4)),
-                      max: Number(Math.max(vy1, vy2).toPrecision(4)),
+                      min: Math.min(vy1, vy2),
+                      max: Math.max(vy1, vy2),
+                      axisBreak: ly.yAxis.axisBreak ? { ...ly.yAxis.axisBreak, enabled: ly.yAxis.axisBreak.enabled && ly.yAxis.axisBreak.from > Math.min(vy1, vy2) && ly.yAxis.axisBreak.to < Math.max(vy1, vy2) } : undefined,
                       majorStep: undefined,
                     },
                   }
@@ -902,19 +728,19 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
             ),
           }));
         } else if (activeTool === 'mask_brush' && onToggleMaskRow) {
+          const toggled = new Set<string>();
           for (const cv of layer.curves) {
-            if (!cv.visible || cv.isFittedCurve) continue;
-            const { wb, sh, xCol, yCol } = resolveCurveData(cv);
-            if (!wb || !sh || !xCol || !yCol) continue;
-            const len = Math.min(xCol.values.length, yCol.values.length);
-            for (let i = 0; i < len; i++) {
-              const xv = typeof xCol.values[i] === 'number' ? (xCol.values[i] as number) : i;
-              const yRaw = yCol.values[i];
-              if (typeof yRaw !== 'number') continue;
-              const sx = xTrans.forward(xv);
-              const sy = yTrans.forward(yRaw + (cv.yOffset || 0));
-              if (sx >= minPxX && sx <= maxPxX && sy >= minPxY && sy <= maxPxY) {
-                onToggleMaskRow(wb.id, sh.id, yCol.id, i);
+            if (!cv.visible || cv.isFittedCurve || (cv.useRightY && !layer.y2Axis)) continue;
+            const { wb, sh, yCol } = resolveCurveData(cv);
+            if (!wb || !sh || !yCol) continue;
+            const yAxis = cv.useRightY ? layer.y2Axis! : layer.yAxis;
+            const yTransform = createAxisTransform(yAxis, y0 + h, y0);
+            for (const point of collectCurvePoints(cv, workbooks, layer.xAxis.scale, yAxis.scale)) {
+              const sx = xTrans.forward(point.x), sy = yTransform.forward(point.y);
+              const key = JSON.stringify([wb.id, sh.id, yCol.id, point.rowIdx]);
+              if (sx >= minPxX && sx <= maxPxX && sy >= minPxY && sy <= maxPxY && !toggled.has(key)) {
+                toggled.add(key);
+                onToggleMaskRow(wb.id, sh.id, yCol.id, point.rowIdx);
               }
             }
           }
@@ -927,6 +753,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
   return (
     <div className="graph-workspace-wrap">
       {/* Origin Classic Left Vertical Graphic Toolbox */}
+      {!compactPreview && (
       <div className="graph-left-toolstrip" role="toolbar" aria-label="Graph Canvas Tools">
         <button
           id="tool-pointer"
@@ -1018,10 +845,12 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
           <PlusSquare size={15} />
         </button>
       </div>
+      )}
 
       {/* Main Graph Stage */}
       <div className="graph-stage-main">
         {/* Top Context Mini-Bar: Layer Switcher + Journal Preset + Export */}
+        {!compactPreview && (
         <div className="graph-top-strip">
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>
@@ -1090,7 +919,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
               id="export-svg-btn"
               className="tb-btn subtle-outline"
               style={{ height: 25 }}
-              onClick={exportSvgFile}
+              onClick={() => void exportGraph('svg')} disabled={exporting}
               title="导出无损纯矢量 SVG (可直接拖入 Adobe Illustrator / CorelDRAW 排版)"
             >
               <Download size={13} /> 矢量 SVG
@@ -1099,22 +928,31 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
               id="export-png-btn"
               className="tb-btn primary"
               style={{ height: 25 }}
-              onClick={() => exportHighDpiPng(4)}
-              title="导出 600 DPI 出版级超清 PNG"
+              onClick={() => void exportGraph('png')} disabled={exporting}
+              title={`导出 600 DPI PNG · ${(graph.widthPx / 96 * 25.4).toFixed(1)} × ${(graph.heightPx / 96 * 25.4).toFixed(1)} mm`}
             >
               <FileImage size={13} /> 600 DPI PNG
             </button>
           </div>
         </div>
+        )}
 
+        {exportMessage && !compactPreview && <div role="status" className="export-status">{exportMessage}</div>}
         {/* WYSIWYG White Publication Paper Viewport */}
-        <div className="graph-paper-viewport">
+        <div
+          className="graph-paper-viewport"
+          style={compactPreview ? { padding: 12, background: 'transparent' } : undefined}
+        >
           <div
             className="graph-paper-card"
-            style={{
-              width: graph.widthPx * zoomScale,
-              height: graph.heightPx * zoomScale,
-            }}
+            style={
+              compactPreview
+                ? { width: '100%', maxWidth: 560, aspectRatio: `${graph.widthPx} / ${graph.heightPx}` }
+                : {
+                    width: graph.widthPx * zoomScale,
+                    height: graph.heightPx * zoomScale,
+                  }
+            }
           >
             <svg
               ref={svgRef}
@@ -1155,6 +993,20 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                     </clipPath>
                   );
                 })}
+                {graph.layers.flatMap((ly) => {
+                  const r = getLayerPixelRect(ly);
+                  const xTransform = createAxisTransform(ly.xAxis, r.x0, r.x0 + r.w);
+                  const xs = visibleAxisIntervals(xTransform, r.x0, r.x0 + r.w);
+                  return ([['left', ly.yAxis], ['right', ly.y2Axis ?? ly.yAxis]] as const).map(([side, yAxis]) => {
+                    const yTransform = createAxisTransform(yAxis, r.y0 + r.h, r.y0);
+                    const ys = visibleAxisIntervals(yTransform, r.y0, r.y0 + r.h);
+                    return <clipPath key={`curve_clip_${ly.id}_${side}`} id={`curve_clip_${ly.id}_${side}`}>
+                      {xs.flatMap(([left, right], xi) => ys.map(([top, bottom], yi) =>
+                        <rect key={`${xi}_${yi}`} x={left} y={top} width={right - left} height={bottom - top} />
+                      ))}
+                    </clipPath>;
+                  });
+                })}
               </defs>
 
               <rect
@@ -1178,6 +1030,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                 const sx2 = pxTr.forward(ly.zoomSourceRect.xMax);
                 const sy1 = pyTr.forward(ly.zoomSourceRect.yMax);
                 const sy2 = pyTr.forward(ly.zoomSourceRect.yMin);
+                if (![sx1, sx2, sy1, sy2].every(Number.isFinite)) return null;
                 const rx = Math.min(sx1, sx2);
                 const ry = Math.min(sy1, sy2);
                 const rw = Math.abs(sx2 - sx1);
@@ -1226,33 +1079,33 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                   ? createAxisTransform(layer.y2Axis, y0 + h, y0)
                   : null;
 
-                const xTicks = generateTicks(layer.xAxis);
+                const firstCurve = layer.curves.find(curve => curve.visible);
+                const categoricalLabels = firstCurve && layer.curves.filter(curve => curve.visible).every(curve =>
+                  curve.workbookId === firstCurve.workbookId && curve.sheetId === firstCurve.sheetId && curve.xColId === firstCurve.xColId)
+                  ? categoryLabels(resolveCurveData(firstCurve).xCol, layer.xAxis.scale) : null;
+                const xTicks = categoricalLabels ? {
+                  majors: categoricalLabels.flatMap((label, row) => label !== null && row >= layer.xAxis.min && row <= layer.xAxis.max && xTrans.segment(row) >= 0 ? [row] : []),
+                  minors: [],
+                } : generateTicks(layer.xAxis);
                 const yTicks = generateTicks(layer.yAxis);
                 const y2Ticks = layer.y2Axis ? generateTicks(layer.y2Axis) : null;
 
                 const fontScale = layer.isInset ? 0.78 : 1;
                 const tickFontSize = graph.baseFontSize * 0.92 * fontScale;
                 const titleFontSize = graph.baseFontSize * 1.08 * fontScale;
+                const rightTitleX = x0 + w + rightAxisDecoration(graph, layer).titleOffset;
                 const majorLen = layer.isInset ? 5 : 7;
                 const minorLen = layer.isInset ? 3 : 4;
 
-                // Detect categorical string labels if first curve X column holds strings
-                let categoricalLabels: string[] | null = null;
-                if (layer.curves.length > 0) {
-                  const firstData = resolveCurveData(layer.curves[0]);
-                  if (
-                    firstData.xCol &&
-                    firstData.xCol.values.length > 0 &&
-                    firstData.xCol.values.every((v) => typeof v === 'string')
-                  ) {
-                    categoricalLabels = firstData.xCol.values as string[];
-                  }
-                }
-
                 // Count column curves for grouped bar width positioning
                 const columnCurves = layer.curves.filter(
-                  (c) => c.visible && c.plotType === 'column'
+                  (c) => c.visible && c.plotType === 'column' && (!c.useRightY || !!layer.y2Axis)
                 );
+
+                const columnPixels = categoricalLabels ? categoricalLabels.map((_, row) => xTrans.forward(row))
+                  : columnCurves.flatMap(curve => collectCurvePoints(curve, workbooks,
+                    layer.xAxis.scale, curve.useRightY ? layer.y2Axis!.scale : layer.yAxis.scale)
+                    .filter(point => !point.masked).map(point => xTrans.forward(point.x)));
 
                 // Optional 2D Matrix Heatmap & Contour
                 const matrixObj = layer.matrixSourceId
@@ -1267,7 +1120,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                       y={y0}
                       width={w}
                       height={h}
-                      fill={layer.backgroundColor || (layer.isInset ? '#ffffff' : 'transparent')}
+                      fill={layer.backgroundColor === 'transparent' ? 'none' : layer.backgroundColor || (layer.isInset ? '#ffffff' : 'none')}
                       onMouseDown={(e) => {
                         if (layer.isInset && activeTool === 'pointer' && e.altKey) {
                           const pt = clientToSvgPoint(e);
@@ -1382,6 +1235,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                         .map((ann) => {
                           if (ann.refAxis === 'horizontal' && ann.dataY !== undefined) {
                             const py = yTrans.forward(ann.dataY);
+                            if (!Number.isFinite(py)) return null;
                             return (
                               <g
                                 key={ann.id}
@@ -1418,6 +1272,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                           }
                           if (ann.dataX !== undefined) {
                             const px = xTrans.forward(ann.dataX);
+                            if (!Number.isFinite(px)) return null;
                             return (
                               <g
                                 key={ann.id}
@@ -1459,59 +1314,33 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                       {/* Data Curves */}
                       {layer.curves.map((curve) => {
                         if (!curve.visible) return null;
-                        const { xCol, yCol, yErrCol } = resolveCurveData(curve);
-                        if (!xCol || !yCol) return null;
-
-                        const activeYTrans =
-                          curve.useRightY && y2Trans ? y2Trans : yTrans;
-                        const activeYAxis =
-                          curve.useRightY && layer.y2Axis ? layer.y2Axis : layer.yAxis;
-
-                        const maskedSet = new Set([
-                          ...(xCol.maskedRows ?? []),
-                          ...(yCol.maskedRows ?? []),
-                        ]);
-                        const len = Math.min(xCol.values.length, yCol.values.length);
-
-                        const validPts: {
-                          x: number;
-                          y: number;
-                          rawX: number;
-                          rawY: number;
-                          yErr?: number;
-                          rowIdx: number;
-                        }[] = [];
-                        const maskedPts: { x: number; y: number; rowIdx: number }[] = [];
-
-                        for (let i = 0; i < len; i++) {
-                          const xRaw = xCol.values[i];
-                          const yRaw = yCol.values[i];
-                          const xv = typeof xRaw === 'number' ? xRaw : i;
-                          if (typeof yRaw !== 'number' || !Number.isFinite(yRaw)) continue;
-                          if (layer.xAxis.scale === 'log10' && xv <= 0) continue;
-                          const yShifted = yRaw + (curve.yOffset || 0);
-                          if (activeYAxis.scale === 'log10' && yShifted <= 0) continue;
-
-                          const px = xTrans.forward(xv);
-                          const py = activeYTrans.forward(yShifted);
-                          const errVal =
-                            yErrCol && typeof yErrCol.values[i] === 'number'
-                              ? (yErrCol.values[i] as number)
-                              : undefined;
-
-                          if (maskedSet.has(i)) {
-                            maskedPts.push({ x: px, y: py, rowIdx: i });
-                          } else {
-                            validPts.push({
-                              x: px,
-                              y: py,
-                              rawX: xv,
-                              rawY: yShifted,
-                              yErr: errVal,
-                              rowIdx: i,
-                            });
-                          }
-                        }
+                        if (curve.useRightY && !layer.y2Axis) return null;
+                        const activeYTrans = curve.useRightY ? y2Trans! : yTrans;
+                        const activeYAxis = curve.useRightY ? layer.y2Axis! : layer.yAxis;
+                        const points = collectCurvePoints(curve, workbooks, layer.xAxis.scale, activeYAxis.scale);
+                        const mapped = points.map(point => ({ ...point, rawX: point.x, rawY: point.y,
+                          x: xTrans.forward(point.x), y: activeYTrans.forward(point.y) }))
+                          .filter(point => Number.isFinite(point.x) && Number.isFinite(point.y));
+                        const validPts = mapped.filter(point => !point.masked);
+                        const maskedPts = mapped.filter(point => point.masked);
+                        const renderErrors = (pt: typeof validPts[number], centerX = pt.x, color = curve.color) => {
+                          const cap = curve.errorBarCapWidth ?? 5;
+                          const xShift = centerX - pt.x;
+                          const yParts = errorBarSegments(activeYAxis, activeYTrans, pt.rawY, pt.yErr ?? 0);
+                          const xParts = errorBarSegments(layer.xAxis, xTrans, pt.rawX, pt.xErr ?? 0);
+                          return <g key={`err_${pt.rowIdx}`} data-error-row={pt.rowIdx} stroke={color} strokeWidth={curve.errorBarLineWidth ?? 1.2}>
+                            {yParts.map((part, index) => <g key={`y${index}`} data-error-axis="y">
+                              <line x1={centerX} y1={part.start} x2={centerX} y2={part.end} />
+                              {part.capStart && <line x1={centerX - cap / 2} y1={part.start} x2={centerX + cap / 2} y2={part.start} />}
+                              {part.capEnd && <line x1={centerX - cap / 2} y1={part.end} x2={centerX + cap / 2} y2={part.end} />}
+                            </g>)}
+                            {xParts.map((part, index) => <g key={`x${index}`} data-error-axis="x">
+                              <line x1={part.start + xShift} y1={pt.y} x2={part.end + xShift} y2={pt.y} />
+                              {part.capStart && <line x1={part.start + xShift} y1={pt.y - cap / 2} x2={part.start + xShift} y2={pt.y + cap / 2} />}
+                              {part.capEnd && <line x1={part.end + xShift} y1={pt.y - cap / 2} x2={part.end + xShift} y2={pt.y + cap / 2} />}
+                            </g>)}
+                          </g>;
+                        };
 
                         const isSelected =
                           selection.kind === 'curve' && selection.curveId === curve.id;
@@ -1520,15 +1349,16 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                         if (curve.plotType === 'column') {
                           const groupIdx = Math.max(0, columnCurves.findIndex((c) => c.id === curve.id));
                           const groupTotal = Math.max(1, columnCurves.length);
-                          const unitStepPx =
-                            Math.abs(xTrans.forward(1) - xTrans.forward(0)) *
-                            ((curve.barWidthPct ?? 68) / 100);
+                          const unitStepPx = barGroupWidth(columnPixels, w, curve.barWidthPct);
                           const singleBarW = unitStepPx / groupTotal;
-                          const basePy = activeYTrans.forward(Math.max(0, activeYAxis.min));
+                          const baseline = (curve.fillBaselineY ?? 0) + (curve.yOffset ?? 0);
+                          const basePy = activeYTrans.forward(activeYAxis.scale === 'linear' ? baseline : Math.max(baseline, activeYAxis.min));
 
                           return (
                             <g
                               key={curve.id}
+                              data-curve-id={curve.id}
+                              clipPath={`url(#curve_clip_${layer.id}_${curve.useRightY && layer.y2Axis ? 'right' : 'left'})`}
                               style={{ cursor: 'pointer' }}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1539,13 +1369,19 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                                 const leftX =
                                   pt.x - unitStepPx / 2 + groupIdx * singleBarW + singleBarW * 0.06;
                                 const bw = singleBarW * 0.88;
-                                const topY = Math.min(pt.y, basePy);
-                                const bh = Math.abs(basePy - pt.y);
+                                const breakEdge = activeYAxis.axisBreak && activeYTrans.segment(pt.rawY) === 0
+                                  ? activeYAxis.axisBreak.from : activeYAxis.axisBreak?.to;
+                                const visibleBase = Number.isFinite(basePy) ? basePy
+                                  : breakEdge !== undefined ? activeYTrans.forward(breakEdge) : NaN;
+                                if (!Number.isFinite(visibleBase)) return null;
+                                const topY = Math.min(pt.y, visibleBase);
+                                const bh = Math.abs(visibleBase - pt.y);
                                 const centerBarX = leftX + bw / 2;
 
                                 return (
-                                  <g key={pt.rowIdx}>
+                                  <g key={pt.rowIdx} data-source-row={pt.rowIdx}>
                                     <rect
+                                      data-plot-bar={curve.id}
                                       x={leftX}
                                       y={topY}
                                       width={bw}
@@ -1555,28 +1391,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                                       stroke="#111111"
                                       strokeWidth={curve.lineWidth}
                                     />
-                                    {pt.yErr !== undefined && pt.yErr > 0 && (() => {
-                                      const errTop = activeYTrans.forward(pt.rawY + pt.yErr);
-                                      const errBot = activeYTrans.forward(pt.rawY - pt.yErr);
-                                      const cap = curve.errorBarCapWidth ?? 6;
-                                      return (
-                                        <g stroke="#111111" strokeWidth={curve.errorBarLineWidth || 1.3}>
-                                          <line x1={centerBarX} y1={errTop} x2={centerBarX} y2={errBot} />
-                                          <line
-                                            x1={centerBarX - cap / 2}
-                                            y1={errTop}
-                                            x2={centerBarX + cap / 2}
-                                            y2={errTop}
-                                          />
-                                          <line
-                                            x1={centerBarX - cap / 2}
-                                            y1={errBot}
-                                            x2={centerBarX + cap / 2}
-                                            y2={errBot}
-                                          />
-                                        </g>
-                                      );
-                                    })()}
+                                    {renderErrors(pt, centerBarX, '#111111')}
                                   </g>
                                 );
                               })}
@@ -1590,31 +1405,27 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                           curve.plotType === 'scatter' ||
                           curve.plotType === 'line_symbol' ||
                           curve.symbolShape !== 'none';
+                        // Missing rows and direct jumps across either axis break are gaps.
+                        const segments = splitMappedSegments(validPts, xTrans, activeYTrans);
                         const pathD = showLine
-                          ? buildSmoothSvgPath(validPts, curve.connectMode)
+                          ? segments.map((points) => buildSmoothSvgPath(points, curve.connectMode)).join(' ')
                           : '';
 
-                        const baselineDataY =
-                          curve.fillBaselineY !== undefined
-                            ? curve.fillBaselineY + (curve.yOffset || 0)
-                            : Math.max(0, activeYAxis.min) + (curve.yOffset || 0);
-                        const basePy = activeYTrans.forward(baselineDataY);
+                        const baselineDataY = (curve.fillBaselineY ?? 0) + (curve.yOffset ?? 0);
+                        const basePy = activeYTrans.forward(activeYAxis.scale === 'linear'
+                          ? baselineDataY : Math.max(baselineDataY, activeYAxis.min));
 
-                        const areaPathD =
-                          (curve.fillArea ||
-                            curve.plotType === 'area' ||
-                            curve.plotType === 'peak_fill') &&
-                          validPts.length >= 2
-                            ? `${buildSmoothSvgPath(validPts, curve.connectMode)} L ${validPts[
-                                validPts.length - 1
-                              ].x.toFixed(2)} ${basePy.toFixed(2)} L ${validPts[0].x.toFixed(
-                                2
-                              )} ${basePy.toFixed(2)} Z`
-                            : '';
+                        const areaPathD = Number.isFinite(basePy) && (curve.fillArea || curve.plotType === 'area' || curve.plotType === 'peak_fill')
+                          ? segments.filter((points) => points.length >= 2).map((points) =>
+                            `${buildSmoothSvgPath(points, curve.connectMode)} L ${points.at(-1)!.x.toFixed(2)} ${basePy.toFixed(2)} L ${points[0].x.toFixed(2)} ${basePy.toFixed(2)} Z`
+                          ).join(' ')
+                          : '';
 
                         return (
                           <g
                             key={curve.id}
+                            data-curve-id={curve.id}
+                            clipPath={`url(#curve_clip_${layer.id}_${curve.useRightY && layer.y2Axis ? 'right' : 'left'})`}
                             style={{ cursor: 'pointer' }}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1641,8 +1452,10 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                             {pathD && (
                               <path
                                 d={pathD}
+                                data-plot-line={curve.id}
                                 fill="none"
                                 stroke={curve.color}
+                                data-export-stroke-width={curve.lineWidth}
                                 strokeWidth={isSelected ? curve.lineWidth + 0.7 : curve.lineWidth}
                                 strokeDasharray={strokeDashArray(curve.lineStyle, curve.lineWidth)}
                                 strokeLinecap="round"
@@ -1650,24 +1463,8 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                               />
                             )}
 
-                            {/* Y Error Bars on Line/Scatter */}
-                            {validPts.map((pt) => {
-                              if (!pt.yErr || pt.yErr <= 0) return null;
-                              const errTop = activeYTrans.forward(pt.rawY + pt.yErr);
-                              const errBot = activeYTrans.forward(pt.rawY - pt.yErr);
-                              const cap = curve.errorBarCapWidth ?? 5;
-                              return (
-                                <g
-                                  key={`err_${pt.rowIdx}`}
-                                  stroke={curve.color}
-                                  strokeWidth={curve.errorBarLineWidth || 1.2}
-                                >
-                                  <line x1={pt.x} y1={errTop} x2={pt.x} y2={errBot} />
-                                  <line x1={pt.x - cap / 2} y1={errTop} x2={pt.x + cap / 2} y2={errTop} />
-                                  <line x1={pt.x - cap / 2} y1={errBot} x2={pt.x + cap / 2} y2={errBot} />
-                                </g>
-                              );
-                            })}
+                            {/* Error columns are optional and are masked independently of the data point. */}
+                            {validPts.map(pt => renderErrors(pt))}
 
                             {/* Geometric Symbols */}
                             {showSymbols &&
@@ -1776,7 +1573,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                       const labelText =
                         categoricalLabels &&
                         Math.abs(tv - catIndex) < 1e-4 &&
-                        categoricalLabels[catIndex] !== undefined
+                        categoricalLabels[catIndex] != null
                           ? categoricalLabels[catIndex]
                           : formatAxisTick(tv, layer.xAxis);
 
@@ -1854,8 +1651,8 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                     })}
 
                     {/* X Axis Break Double Slash Marks */}
-                    {layer.xAxis.axisBreak?.enabled && (() => {
-                      const bx = x0 + (layer.xAxis.axisBreak.positionPct / 100) * w;
+                    {xTrans.gap && (() => {
+                      const bx = xTrans.gap.center;
                       return (
                         <g stroke={layer.xAxis.color} strokeWidth={layer.xAxis.lineWidth}>
                           <rect x={bx - 4} y={y0 + h - 4} width={8} height={8} fill="#ffffff" stroke="none" />
@@ -1971,7 +1768,8 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                               stroke={y2.color}
                               strokeWidth={y2.lineWidth}
                             />
-                            <SvgRichText
+                            {y2.showLabels && <SvgRichText
+                              dataAxisPart="y2-label"
                               text={formatAxisTick(tv, y2)}
                               x={xOut + 6}
                               y={py + tickFontSize * 0.34}
@@ -1983,7 +1781,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                                 e.stopPropagation();
                                 onSelect({ kind: 'axis', layerId: layer.id, axisKey: 'y2Axis' });
                               }}
-                            />
+                            />}
                           </g>
                         );
                       })}
@@ -2091,14 +1889,15 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                     )}
                     {layer.y2Axis?.title && (
                       <SvgRichText
+                        dataAxisPart="y2-title"
                         text={layer.y2Axis.title}
-                        x={x0 + w + 54}
+                        x={rightTitleX}
                         y={y0 + h / 2}
                         fontSize={titleFontSize}
                         fontWeight={600}
                         fill={layer.y2Axis.color}
                         fontFamily={fontStack}
-                        transform={`rotate(-90, ${x0 + w + 54}, ${y0 + h / 2})`}
+                        transform={`rotate(-90, ${rightTitleX}, ${y0 + h / 2})`}
                         onClick={(e) => {
                           e.stopPropagation();
                           onSelect({ kind: 'axis', layerId: layer.id, axisKey: 'y2Axis' });
@@ -2217,7 +2016,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                         const ax = x0 + (ann.xPct / 100) * w;
                         const ay = y0 + (ann.yPct / 100) * h;
 
-                        const startDrag = (e: React.MouseEvent) => {
+                        const startDrag = (e: React.MouseEvent, visibleAnchor?: { xPct: number; yPct: number }) => {
                           if (activeTool !== 'pointer') return;
                           const pt = clientToSvgPoint(e);
                           if (!pt) return;
@@ -2233,97 +2032,48 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                             annotationId: ann.id,
                             startSvgX: pt.x,
                             startSvgY: pt.y,
-                            origXPct: ann.xPct,
-                            origYPct: ann.yPct,
+                            origXPct: visibleAnchor?.xPct ?? ann.xPct,
+                            origYPct: visibleAnchor?.yPct ?? ann.yPct,
                           });
                         };
 
                         if (ann.type === 'fit_table' && ann.fitTableRows) {
-                          const rows = ann.fitTableRows;
                           const tFont = 10.5 * fontScale;
-                          const rH = 16.5 * fontScale;
-                          const col1W = 98 * fontScale;
-                          const col2W = 148 * fontScale;
-                          const totalW = col1W + col2W;
-                          const totalH = (rows.length + 1) * rH;
+                          const table = layoutFitTable(ann.fitTableTitle || 'Curve Fit', ann.fitTableRows, tFont, 300 * fontScale);
+                          // Long formulas grow rows, never overlap or get clipped. Exceptionally tall tables
+                          // fit as one SVG group, preserving all text and the same export/drag geometry.
+                          const tableScale = Math.min(1, (graph.widthPx - 16) / table.width, (graph.heightPx - 16) / table.height);
+                          const tableX = Math.max(8, Math.min(ax, graph.widthPx - table.width * tableScale - 8));
+                          const tableY = Math.max(8, Math.min(ay, graph.heightPx - table.height * tableScale - 8));
+                          const visibleAnchor = { xPct: (tableX - x0) / w * 100, yPct: (tableY - y0) / h * 100 };
+                          const textLines = (lines: typeof table.header, x: number, top: number, size: number, lineHeight: number, color: string, bold = false) =>
+                            lines.map((line, lineIndex) => <SvgRichText key={lineIndex} text="" richSpans={line.spans}
+                              x={x} y={top + table.padding + size + lineIndex * lineHeight} fontSize={size}
+                              fontWeight={bold ? 700 : 500} fill={color} fontFamily={fontStack} textAnchor="start" />);
 
                           return (
-                            <g
-                              key={ann.id}
-                              style={{ cursor: 'grab' }}
-                              onMouseDown={startDrag}
-                            >
-                              <rect
-                                x={ax}
-                                y={ay}
-                                width={totalW}
-                                height={totalH}
-                                fill="rgba(255,255,255,0.96)"
-                                stroke="#111111"
-                                strokeWidth={1.0}
-                              />
-                              <rect
-                                x={ax}
-                                y={ay}
-                                width={totalW}
-                                height={rH}
-                                fill="#F3F4F6"
-                                stroke="#111111"
-                                strokeWidth={0.8}
-                              />
-                              <text
-                                x={ax + 6}
-                                y={ay + rH * 0.72}
-                                fontSize={tFont}
-                                fontWeight={700}
-                                fontFamily={fontStack}
-                                fill="#111111"
-                              >
-                                {ann.fitTableTitle || 'Nonlinear Curve Fit'}
-                              </text>
-                              <line
-                                x1={ax + col1W}
-                                y1={ay + rH}
-                                x2={ax + col1W}
-                                y2={ay + totalH}
-                                stroke="#9CA3AF"
-                                strokeWidth={0.7}
-                              />
-                              {rows.map((r, rIdx) => {
-                                const ry = ay + (rIdx + 1) * rH;
-                                return (
-                                  <g key={rIdx}>
-                                    {rIdx > 0 && (
-                                      <line
-                                        x1={ax}
-                                        y1={ry}
-                                        x2={ax + totalW}
-                                        y2={ry}
-                                        stroke="#D1D5DB"
-                                        strokeWidth={0.65}
-                                      />
-                                    )}
-                                    <SvgRichText
-                                      text={r.label}
-                                      x={ax + 5}
-                                      y={ry + rH * 0.72}
-                                      fontSize={tFont * 0.94}
-                                      fill="#374151"
-                                      fontFamily={fontStack}
-                                      textAnchor="start"
-                                    />
-                                    <SvgRichText
-                                      text={r.value}
-                                      x={ax + col1W + 5}
-                                      y={ry + rH * 0.72}
-                                      fontSize={tFont * 0.94}
-                                      fill="#111111"
-                                      fontFamily={fontStack}
-                                      textAnchor="start"
-                                    />
-                                  </g>
-                                );
-                              })}
+                            <g key={ann.id} data-fit-table={ann.id}
+                              transform={`translate(${tableX}, ${tableY}) scale(${tableScale})`}
+                              style={{ cursor: 'grab' }} onMouseDown={e => startDrag(e, visibleAnchor)}>
+                              <rect data-fit-table-box="true" x={0} y={0} width={table.width} height={table.height}
+                                fill="#ffffff" fillOpacity={0.96} stroke="#111111" strokeWidth={1} />
+                              <rect x={0} y={0} width={table.width} height={table.headerHeight}
+                                fill="#F3F4F6" stroke="#111111" strokeWidth={0.8} />
+                              <g data-fit-table-header="true">
+                                {textLines(table.header, table.padding, 0, tFont, table.headerLineHeight, '#111111', true)}
+                              </g>
+                              <line data-fit-table-divider="true" x1={table.firstColumnWidth} y1={table.headerHeight}
+                                x2={table.firstColumnWidth} y2={table.height} stroke="#9CA3AF" strokeWidth={0.7} />
+                              {table.rows.map((row, rowIndex) => <g key={rowIndex} data-fit-row={rowIndex}
+                                data-row-top={row.top} data-row-height={row.height}>
+                                {rowIndex > 0 && <line x1={0} y1={row.top} x2={table.width} y2={row.top} stroke="#D1D5DB" strokeWidth={0.65} />}
+                                <g data-fit-cell="label">
+                                  {textLines(row.label, table.padding, row.top, table.bodyFontSize, table.bodyLineHeight, '#374151')}
+                                </g>
+                                <g data-fit-cell="value">
+                                  {textLines(row.value, table.firstColumnWidth + table.padding, row.top, table.bodyFontSize, table.bodyLineHeight, '#111111')}
+                                </g>
+                              </g>)}
                             </g>
                           );
                         }
@@ -2335,6 +2085,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                             ann.dataX2 !== undefined ? xTrans.forward(ann.dataX2) : ax + 80;
                           const sy =
                             ann.dataY !== undefined ? yTrans.forward(ann.dataY) : ay;
+                          if (![sx1, sx2, sy].every(Number.isFinite)) return null;
                           return (
                             <g key={ann.id} onMouseDown={startDrag} style={{ cursor: 'pointer' }}>
                               <path
@@ -2407,7 +2158,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
 
               {/* Interactive Data/Screen Reader Target Crosshair */}
               {cursorReadout && (
-                <g pointerEvents="none">
+                <g pointerEvents="none" data-export-exclude="true">
                   <line
                     x1={cursorReadout.svgX - 10}
                     y1={cursorReadout.svgY}
@@ -2438,7 +2189,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
 
               {/* Interactive Zoom / Mask Selection Box */}
               {dragBox && (
-                <rect
+                <rect data-export-exclude="true"
                   x={Math.min(dragBox.x0, dragBox.x1)}
                   y={Math.min(dragBox.y0, dragBox.y1)}
                   width={Math.abs(dragBox.x1 - dragBox.x0)}

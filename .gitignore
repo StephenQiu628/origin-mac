@@ -1,6 +1,21 @@
 node_modules/
 dist/
 src-tauri/target/
+src-tauri/gen/schemas/
 crates/opju-core/target/
 .DS_Store
 *.log
+
+validation/fixtures/
+validation/exports/
+validation/screenshots/
+validation/previous/
+
+# Local configuration and generated output at any project level
+.env*
+target/
+exports/
+screenshots/
+
+# Retained local release deliverables; publish DMG through GitHub Releases
+releases/

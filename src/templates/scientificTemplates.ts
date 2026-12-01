@@ -36,7 +36,69 @@ export interface ScientificTemplateMeta {
   build: () => OriginProject;
 }
 
-/* ==================== 1. PEBA LF-NMR Complete Project Template ==================== */
+/**
+ * Clean blank startup project (matching Origin's fresh workspace: 1 root folder + 1 empty Book1).
+ */
+export function buildEmptyOriginProject(): OriginProject {
+  const emptyRows = Array(20).fill(null);
+  return {
+    id: `proj_blank_${Date.now()}`,
+    name: '未命名工程',
+    folders: [{ id: 'fld_root', name: 'Project1', parentId: null, expanded: true }],
+    activeFolderId: 'fld_root',
+    workbooks: [
+      {
+        id: 'wb_book1',
+        name: 'Book1',
+        longName: 'Book1',
+        folderId: 'fld_root',
+        activeSheetId: 'sh_sheet1',
+        sheets: [
+          {
+            id: 'sh_sheet1',
+            name: 'Sheet1',
+            columns: [
+              {
+                id: 'col_a',
+                shortName: 'A',
+                longName: '',
+                units: '',
+                comments: '',
+                parameters: [],
+                formula: '',
+                designation: 'X',
+                values: [...emptyRows],
+                maskedRows: [],
+              },
+              {
+                id: 'col_b',
+                shortName: 'B',
+                longName: '',
+                units: '',
+                comments: '',
+                parameters: [],
+                formula: '',
+                designation: 'Y',
+                values: [...emptyRows],
+                maskedRows: [],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    graphs: [],
+    matrices: [],
+    notes: [],
+    openTabs: [{ id: 'wb_book1', kind: 'workbook' }],
+    activeWindowId: 'wb_book1',
+    splitSecondaryWindowId: null,
+  };
+}
+
+/* All scientific templates below contain synthetic illustration data, not measurements.
+ * Material/phase labels and error bars are illustrative and do not establish physical assignments.
+ * ==================== 1. LF-NMR Synthetic Demonstration ==================== */
 export function buildPebaLfNmrProject(): OriginProject {
   // 110 logarithmically spaced T2 relaxation times from 0.02 ms to 1500 ms
   const nT2 = 110;
@@ -663,7 +725,7 @@ export function buildPebaLfNmrProject(): OriginProject {
             type: 'text',
             xPct: 58,
             yPct: 26,
-            text: 'PA12 硬段增加 → T_2 向短弛豫偏移',
+            text: '合成示意：峰位变化，物理归属待独立验证',
             color: '#374151',
             fontSize: 12,
             bold: true,
@@ -773,14 +835,14 @@ export function buildPebaLfNmrProject(): OriginProject {
             type: 'fit_table',
             xPct: 52,
             yPct: 19,
-            fitTableTitle: 'Nonlinear Fit (ExpDec3)',
+            fitTableTitle: 'ExpDec3 合成参数（非拟合结果）',
             fitTableRows: [
               { label: 'Equation', value: 'y = y0 + Σ A_i·exp(-x/t_i)' },
-              { label: 'Reduced Chi-Sqr', value: '0.0984' },
-              { label: 'R-Square (COD)', value: '0.99982' },
-              { label: 'A1 / t1 (Rigid)', value: '16.2% / 0.22 ± 0.01 ms' },
-              { label: 'A2 / t2 (Inter)', value: '24.8% / 3.40 ± 0.12 ms' },
-              { label: 'A3 / t3 (Soft)', value: '58.5% / 58.0 ± 0.65 ms' },
+              { label: 'Data', value: '合成数据，非实验测量' },
+              { label: 'Status', value: '尚未执行拟合或误差估计' },
+              { label: 'A1 / t1 (示意组分 1)', value: '16.2 / 0.22 ms' },
+              { label: 'A2 / t2 (示意组分 2)', value: '24.8 / 3.40 ms' },
+              { label: 'A3 / t3 (示意组分 3)', value: '58.5 / 58.0 ms' },
             ],
           },
         ],
@@ -884,7 +946,7 @@ export function buildPebaLfNmrProject(): OriginProject {
   const graph4: GraphPage = {
     id: 'gr_phase_bar',
     name: 'Graph4',
-    longName: 'PEBA 微相分离三相质子组分占比统计柱状图 (±SD)',
+    longName: '合成组分比例与示意误差棒（非实验统计）',
     folderId: 'fld_cpmg',
     journalPreset: 'nature',
     fontFamily: 'sans',
@@ -1115,7 +1177,7 @@ export function buildPebaLfNmrProject(): OriginProject {
             type: 'text',
             xPct: 63,
             yPct: 20,
-            text: 'PTMO Soft Domain',
+            text: '示意软段区（非实验归属）',
             color: '#ffffff',
             fontSize: 11.5,
             bold: true,
@@ -1125,7 +1187,7 @@ export function buildPebaLfNmrProject(): OriginProject {
             type: 'text',
             xPct: 12,
             yPct: 42,
-            text: 'PA12 Rigid Crystal',
+            text: '示意刚性区（非实验归属）',
             color: '#ffffff',
             fontSize: 11,
             bold: true,
@@ -1137,7 +1199,7 @@ export function buildPebaLfNmrProject(): OriginProject {
 
   return {
     id: 'proj_peba_lfnmr',
-    name: '20250624-PEBA低场核磁分析 (预设示范工程)',
+    name: 'LF-NMR 合成演示（非实验数据）',
     folders: [
       { id: 'fld_t2', name: '01_T2弛豫反演与分峰', parentId: null, expanded: true },
       { id: 'fld_cpmg', name: '02_CPMG衰减拟合与微相统计', parentId: null, expanded: true },
@@ -1151,16 +1213,16 @@ export function buildPebaLfNmrProject(): OriginProject {
       {
         id: 'note_lfnmr',
         name: 'Notes1',
-        longName: 'PEBA 低场核磁共振相态表征汇总报告',
+        longName: 'LF-NMR 合成演示说明（归属仅示意）',
         folderId: 'fld_t2',
         createdAt: '2026-11-30',
-        content: `### PEBA 聚醚嵌段聚酰胺低场核磁 (LF-NMR) 相结构定量报告
+        content: `### LF-NMR 合成演示（非实验数据）
 
-1. **三组分弛豫归属 (20 MHz, 25 °C)**：
-   - **刚性晶相硬段 ($T_{21} \\approx 0.16\\sim0.22\\text{ ms}$)**：源于 PA12 酰胺氢键结晶微区受限质子偶极相互作用。
-   - **界面受限相 ($T_{22} \\approx 2.1\\sim3.4\\text{ ms}$)**：源于晶区-非晶区共价连接界面层受束缚链段。
-   - **高弹软段相 ($T_{23} \\approx 16.5\\sim64.0\\text{ ms}$)**：源于无定形 PTMO 聚醚软段自由链段布朗重排运动。
-2. **提示**：你可以直接将本机的真实 \`.opju\` 工程文件拖入本窗口任意位置，解析器会立即读取真实字节流并自动生成对应的数据表与科研图表！`,
+本工程中的曲线、峰位、比例、误差棒和二维谱均由示例公式或预设数值构造，用于演示数据表、绘图与分析操作。它们不是用户原始文件的恢复结果，也不是任何材料的实验测量或拟合报告。
+
+1. **组分归属仅示意**：刚性区、界面区和软段等名称用于展示标注方式，不能据此判定晶相、化学组成或自旋比例；真实归属需要独立实验依据。
+2. **拟合需实际运行**：图中的 ExpDec3 表列出生成曲线所用的合成参数，不包含已计算的拟合优度或参数不确定度。可使用拟合工具重新计算。
+3. **导入真实工程**：OPJU 目前只支持有证据的部分恢复，未确认值保留空位，图形默认样式会明确标注；完整兼容及保存回 OPJU 尚未实现。`,
       },
     ],
     openTabs: [
@@ -1199,7 +1261,7 @@ export function buildTgaDscProject(): OriginProject {
 
   return {
     id: 'proj_tga_dtg',
-    name: 'TGA-DTG 热重双 Y 轴联用标准模板',
+    name: 'TGA-DTG 合成演示（非实验数据）',
     folders: [{ id: 'fld_th', name: 'TGA_DTG_Thermal', parentId: null, expanded: true }],
     activeFolderId: 'fld_th',
     workbooks: [
@@ -1439,7 +1501,7 @@ export function buildFtirSpectraProject(): OriginProject {
 
   return {
     id: 'proj_ftir',
-    name: 'ATR-FTIR 红外反向波数堆叠特征谱模板',
+    name: 'ATR-FTIR 合成演示（非实验数据）',
     folders: [{ id: 'fld_ftir', name: 'ATR_FTIR_Spectra', parentId: null, expanded: true }],
     activeFolderId: 'fld_ftir',
     workbooks: [
@@ -1653,7 +1715,7 @@ export function buildStressStrainProject(): OriginProject {
 
   return {
     id: 'proj_tensile',
-    name: '高分子弹性体单轴拉伸应力-应变模板',
+    name: '应力-应变合成演示（非实验数据）',
     folders: [{ id: 'fld_mech', name: 'Tensile_Mechanics', parentId: null, expanded: true }],
     activeFolderId: 'fld_mech',
     workbooks: [
@@ -1857,29 +1919,29 @@ export const SCIENTIFIC_TEMPLATES: ScientificTemplateMeta[] = [
   {
     id: 'peba_lfnmr',
     name: 'PEBA 低场核磁 (LF-NMR)',
-    badge: '默认全功能',
-    description: '含 Log10 T₂ 反演分峰、CPMG 三指数衰减拟合、堆叠谱与 2D T₁-T₂ 热力图',
+    badge: '合成演示',
+    description: '非实验数据；示意 Log10 T₂ 分峰、CPMG 三指数衰减、堆叠谱与二维图，组分归属仅供演示',
     build: buildPebaLfNmrProject,
   },
   {
     id: 'tga_dtg',
     name: 'TGA / DTG 双 Y 轴热重',
     badge: '双 Y 轴',
-    description: 'Origin 经典左右双色独立 Y 轴：热失重 Weight (%) 与微商热重 DTG 联用',
+    description: '合成演示，非实验数据；左右独立 Y 轴展示热失重与 DTG',
     build: buildTgaDscProject,
   },
   {
     id: 'ftir_spectra',
     name: 'ATR-FTIR 红外反向波数谱',
     badge: '反向轴+堆叠',
-    description: '3650→650 cm⁻¹ 反向波数轴、纵向偏移瀑布对比与特征官能团虚线标注',
+    description: '合成演示，非实验数据；反向波数轴、偏移谱与示意峰归属',
     build: buildFtirSpectraProject,
   },
   {
     id: 'stress_strain',
     name: '高分子拉伸应力-应变曲线',
     badge: '点线+力学',
-    description: '不同硬度等级弹性体单轴拉伸点线图（Science AAAS 期刊规范）',
+    description: '合成演示，非实验数据；应力-应变点线图，不代表材料实测性能或期刊认证',
     build: buildStressStrainProject,
   },
 ];

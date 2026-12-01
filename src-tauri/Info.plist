@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- These are local fallback identifiers for imported OriginLab formats,
+       not exported formats or identifiers claimed on OriginLab's behalf. -->
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.originmac.scientific.imported-opju</string>
+      <key>UTTypeDescription</key>
+      <string>Origin Unicode Project</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>opju</string></array>
+        <key>public.mime-type</key>
+        <string>application/x-origin-project</string>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.originmac.scientific.imported-opj</string>
+      <key>UTTypeDescription</key>
+      <string>Origin Legacy Project</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>opj</string></array>
+        <key>public.mime-type</key>
+        <string>application/x-origin-legacy</string>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

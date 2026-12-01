@@ -15,13 +15,10 @@ import type {
 import {
   FIT_MODELS,
   computeColumnDescriptiveStats,
-  differentiateSeries,
+  processWorksheetSignal,
   formatSciNumber,
-  integrateSeries,
-  normalizeSeries,
   runLevenbergMarquardtFit,
   runMultiPeakDeconvolution,
-  savitzkyGolaySmooth,
   type BaselineMode,
   type BuiltinFitModelId,
   type NormalizeMethod,
@@ -50,17 +47,22 @@ export const RightInspectorPanel: React.FC<Props> = ({
   onUpdateWorkbook,
   onCreateAnalysisReport,
 }) => {
-  const [tab, setTab] = useState<'style' | 'fit' | 'signal'>('style');
+  const [analysisError, setAnalysisError] = useState('');
+  const runAnalysis = (action: () => void) => {
+    setAnalysisError('');
+    try { action(); } catch (error) { setAnalysisError(error instanceof Error ? error.message : String(error)); }
+  };
+  const [tab, setTab] = useState<'style' | 'fit' | 'signal'>(activeGraph ? 'style' : 'signal');
 
   // Nonlinear Fit Controls
-  const [fitModel, setFitModel] = useState<BuiltinFitModelId>('ExpDec3');
+  const [fitModel, setFitModel] = useState<BuiltinFitModelId>('Linear');
   const [customFormula, setCustomFormula] = useState('a * exp(-b * x) + c');
   const [selectedCurveIdForFit, setSelectedCurveIdForFit] = useState<string>('');
   const [lastFitSummary, setLastFitSummary] = useState<string>('');
 
   // Peak Analyzer Controls
   const [baselineMode, setBaselineMode] = useState<BaselineMode>('min_constant');
-  const [peakShape, setPeakShape] = useState<PeakShapeMode>('log_gaussian');
+  const [peakShape, setPeakShape] = useState<PeakShapeMode>('gaussian');
   const [maxPeaks, setMaxPeaks] = useState<number>(3);
   const [lastPeakSummary, setLastPeakSummary] = useState<string>('');
 
@@ -94,9 +96,9 @@ export const RightInspectorPanel: React.FC<Props> = ({
     const len = Math.min(xCol.values.length, yCol.values.length);
     for (let i = 0; i < len; i++) {
       if (masked.has(i)) continue;
-      const xv = typeof xCol.values[i] === 'number' ? (xCol.values[i] as number) : i;
+      const xv = xCol.values[i];
       const yv = yCol.values[i];
-      if (typeof yv === 'number' && Number.isFinite(yv) && Number.isFinite(xv)) {
+      if (typeof xv === 'number' && typeof yv === 'number' && Number.isFinite(yv) && Number.isFinite(xv)) {
         xs.push(xv);
         ys.push(yv);
       }
@@ -116,7 +118,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
   const handleRunNonlinearFit = () => {
     if (!activeGraph || !activeLayer || !targetCurve) return;
     const { xs, ys } = resolveCurveXy(targetCurve);
-    if (xs.length < 3) return;
+    if (xs.length < 3) throw new Error('至少需要 3 个未屏蔽的有效 X/Y 数据对。');
 
     const result = runLevenbergMarquardtFit(xs, ys, fitModel, {
       customExpr: customFormula,
@@ -169,7 +171,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
 
     const fitCurve: CurvePlot = {
       id: `cv_fit_${stamp}`,
-      name: `${result.modelName} Fit (R²=${result.rSquare.toFixed(4)})`,
+      name: `${result.modelName} ${result.converged ? "Fit" : "未收敛"} (R²=${result.rSquare.toFixed(4)})`,
       workbookId: wb.id,
       sheetId: sh.id,
       xColId: fitXId,
@@ -203,17 +205,17 @@ export const RightInspectorPanel: React.FC<Props> = ({
           type: 'fit_table',
           xPct: 48,
           yPct: 18,
-          fitTableTitle: `Nonlinear Fit (${result.modelName})`,
-          fitTableRows: result.summaryTableRows,
+          fitTableTitle: `Curve Fit (${result.modelName})`,
+          fitTableRows: [{ label: "状态", value: result.converged ? "已收敛" : result.message }, ...result.summaryTableRows],
         },
       ],
     }));
 
     const reportText = [
-      `曲线对象: ${targetCurve.name}`,
+      `曲线对象: ${targetCurve.name}；仅使用 ${xs.length} 个已恢复、未屏蔽的 X/Y 数据对。缺失值未填充。`,
       `拟合模型: ${result.modelName} (${result.equation})`,
-      `迭代次数: ${result.iterations} | 收敛状态: ${result.converged ? 'Converged' : 'Max Iter'}`,
-      `R-Square (COD): ${result.rSquare.toFixed(6)} | Adj. R-Square: ${result.adjRSquare.toFixed(6)} | Reduced χ²: ${formatSciNumber(result.reducedChiSq, 5)}`,
+      `迭代次数: ${result.iterations} | 收敛状态: ${result.status} — ${result.message}`,
+      `R-Square (COD): ${result.rSquare.toFixed(6)} | Adj. R-Square: ${result.adjRSquare.toFixed(6)} | 未加权残差方差: ${formatSciNumber(result.reducedChiSq, 5)}`,
       '',
       '参数估值与标准误差 (Value ± StdErr):',
       ...result.paramNames.map(
@@ -222,7 +224,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
     ].join('\n');
 
     setLastFitSummary(
-      `R² = ${result.rSquare.toFixed(5)} | χ² = ${formatSciNumber(result.reducedChiSq, 4)}`
+      ` ${result.converged ? "已收敛" : "未收敛"} · R² = ${result.rSquare.toFixed(5)} · ${result.message}`
     );
     onCreateAnalysisReport(`FitReport_${result.modelName}`, reportText);
   };
@@ -231,7 +233,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
   const handleRunPeakAnalyzer = () => {
     if (!activeGraph || !activeLayer || !targetCurve) return;
     const { xs, ys } = resolveCurveXy(targetCurve);
-    if (xs.length < 6) return;
+    if (xs.length < 6) throw new Error('分峰至少需要 6 个未屏蔽的有效 X/Y 数据对。');
 
     const pkRes = runMultiPeakDeconvolution(xs, ys, {
       baselineMode,
@@ -374,8 +376,9 @@ export const RightInspectorPanel: React.FC<Props> = ({
     }));
 
     const reportText = [
-      `分峰对象: ${targetCurve.name} | 峰型: ${peakShape} | 基线模式: ${baselineMode}`,
-      `整体拟合优度 R² = ${pkRes.rSquare.toFixed(5)}`,
+      `分峰对象: ${targetCurve.name} | 峰型: ${peakShape} | 基线模式: ${baselineMode} | 有效数据对: ${xs.length}（缺失值未填充）`,
+      `整体拟合优度 R² = ${pkRes.rSquare.toFixed(5)} | 收敛状态: ${pkRes.status} | 迭代: ${pkRes.iterations}`,
+      `积分坐标: ${pkRes.areaCoordinate}；${pkRes.message}`,
       '',
       '各解卷积子峰定量结果:',
       ...pkRes.peaks.map(
@@ -384,7 +387,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
       ),
     ].join('\n');
 
-    setLastPeakSummary(`已解出 ${pkRes.peaks.length} 个子峰 (R² = ${pkRes.rSquare.toFixed(4)})`);
+    setLastPeakSummary(`${pkRes.converged ? "已收敛" : "未收敛"} · ${pkRes.peaks.length} 个子峰 · R² = ${pkRes.rSquare.toFixed(4)} · 面积坐标 ${pkRes.areaCoordinate}`);
     onCreateAnalysisReport('Peak_Area_Report', reportText);
   };
 
@@ -412,48 +415,19 @@ export const RightInspectorPanel: React.FC<Props> = ({
       return;
     }
 
-    const xCol = activeSheet.columns.find((c) => c.designation === 'X') ?? activeSheet.columns[0];
-    const len = targetSigCol.values.length;
-    const xs: number[] = [];
-    const ys: number[] = [];
-    for (let i = 0; i < len; i++) {
-      const yv = targetSigCol.values[i];
-      const xv = xCol && typeof xCol.values[i] === 'number' ? (xCol.values[i] as number) : i;
-      if (typeof yv === 'number' && Number.isFinite(yv)) {
-        xs.push(xv);
-        ys.push(yv);
-      }
-    }
-    if (ys.length < 3) return;
-
-    let outVals: number[] = [];
-    let suffix = '';
-    if (op === 'smooth') {
-      outVals = savitzkyGolaySmooth(ys, sgWindow);
-      suffix = `SG(${sgWindow})`;
-    } else if (op === 'normalize') {
-      outVals = normalizeSeries(xs, ys, normMethod);
-      suffix = `Norm`;
-    } else if (op === 'diff') {
-      outVals = differentiateSeries(xs, ys);
-      suffix = `dY/dX`;
-    } else if (op === 'integrate') {
-      const res = integrateSeries(xs, ys);
-      outVals = res.cumulative;
-      suffix = `Integ`;
-    }
-
+    const processed = processWorksheetSignal(activeSheet, targetSigCol.id, op, { sgWindow, normMethod });
+    const suffix = op === 'smooth' ? `SG(${sgWindow})` : op === 'normalize' ? 'Norm' : op === 'diff' ? 'dY/dX' : 'Integ';
     const newCol: DataColumn = {
       id: `col_sig_${Date.now()}`,
       shortName: `${targetSigCol.shortName}_${suffix}`,
       longName: `${targetSigCol.longName || targetSigCol.shortName} [${suffix}]`,
-      units: targetSigCol.units,
+      units: op === 'normalize' ? '' : op === 'diff' || op === 'integrate' ? '' : targetSigCol.units,
       comments: `${targetSigCol.comments || targetSigCol.shortName} (${suffix})`,
       parameters: [],
       formula: '',
       designation: 'Y',
-      values: outVals.map((v) => Number(v.toPrecision(7))),
-      maskedRows: [],
+      values: processed.values,
+      maskedRows: processed.maskedRows,
     };
 
     onUpdateWorkbook(activeWorkbook.id, (prev) => ({
@@ -466,11 +440,14 @@ export const RightInspectorPanel: React.FC<Props> = ({
 
   /* ==================== Axis Sub-Editor Helper ==================== */
   const renderAxisEditor = (axisKey: 'xAxis' | 'yAxis' | 'y2Axis', axis: AxisConfig, title: string) => (
-    <div className="insp-group">
-      <div className="insp-group-title">
-        <span>{title}</span>
+    <details
+      className="insp-group"
+      open={selection.kind === 'axis' && selection.axisKey === axisKey}
+    >
+      <summary className="insp-group-title" style={{ cursor: 'pointer', listStyle: 'none', marginBottom: 6 }}>
+        <span>▸ {title}</span>
         <span style={{ fontSize: 10, color: 'var(--accent-blue)' }}>{axis.scale.toUpperCase()}</span>
-      </div>
+      </summary>
       <div className="insp-row">
         <span className="insp-label">轴标题</span>
         <input
@@ -622,11 +599,12 @@ export const RightInspectorPanel: React.FC<Props> = ({
           </label>
         </div>
       )}
-    </div>
+    </details>
   );
 
   return (
     <aside className="right-inspector" aria-label="Plot Details & Scientific Analysis">
+      {analysisError && <div role="alert" className="analysis-error">{analysisError}</div>}
       <div className="inspector-tabs">
         <button
           id="insp-tab-style"
@@ -999,14 +977,14 @@ export const RightInspectorPanel: React.FC<Props> = ({
                 id="run-nonlinear-fit-btn"
                 className="tb-btn primary"
                 style={{ width: '100%', justifyContent: 'center', marginTop: 8 }}
-                onClick={handleRunNonlinearFit}
+                onClick={() => runAnalysis(handleRunNonlinearFit)}
                 disabled={!targetCurve}
               >
                 <Sparkles size={13} /> 运行拟合 & 叠加参数表
               </button>
               {lastFitSummary && (
-                <div style={{ marginTop: 6, fontSize: 11, color: 'var(--accent-green)', fontFamily: 'var(--font-mono)' }}>
-                  ✓ {lastFitSummary}
+                <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                  {lastFitSummary}
                 </div>
               )}
             </div>
@@ -1055,14 +1033,14 @@ export const RightInspectorPanel: React.FC<Props> = ({
                 id="run-peak-analyzer-btn"
                 className="tb-btn subtle-outline"
                 style={{ width: '100%', justifyContent: 'center', marginTop: 8 }}
-                onClick={handleRunPeakAnalyzer}
+                onClick={() => runAnalysis(handleRunPeakAnalyzer)}
                 disabled={!targetCurve}
               >
                 <Plus size={13} /> 自动寻峰解卷积 & 面积积分
               </button>
               {lastPeakSummary && (
                 <div style={{ marginTop: 6, fontSize: 11, color: 'var(--accent-blue)' }}>
-                  ✓ {lastPeakSummary}
+                  {lastPeakSummary}
                 </div>
               )}
             </div>
@@ -1111,7 +1089,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
                     <button
                       className="tb-btn subtle-outline"
                       style={{ height: 26, flexShrink: 0 }}
-                      onClick={() => handleSignalOp('smooth')}
+                      onClick={() => runAnalysis(() => handleSignalOp('smooth'))}
                     >
                       平滑
                     </button>
@@ -1135,7 +1113,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
                     <button
                       className="tb-btn subtle-outline"
                       style={{ height: 26, flexShrink: 0 }}
-                      onClick={() => handleSignalOp('normalize')}
+                      onClick={() => runAnalysis(() => handleSignalOp('normalize'))}
                     >
                       执行
                     </button>
@@ -1143,10 +1121,10 @@ export const RightInspectorPanel: React.FC<Props> = ({
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 10 }}>
-                  <button className="tb-btn subtle-outline" style={{ justifyContent: 'center' }} onClick={() => handleSignalOp('diff')}>
+                  <button className="tb-btn subtle-outline" style={{ justifyContent: 'center' }} onClick={() => runAnalysis(() => handleSignalOp('diff'))}>
                     求一阶导数 dY/dX
                   </button>
-                  <button className="tb-btn subtle-outline" style={{ justifyContent: 'center' }} onClick={() => handleSignalOp('integrate')}>
+                  <button className="tb-btn subtle-outline" style={{ justifyContent: 'center' }} onClick={() => runAnalysis(() => handleSignalOp('integrate'))}>
                     数值积分 ∫YdX
                   </button>
                 </div>
@@ -1154,7 +1132,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
                 <button
                   className="tb-btn primary"
                   style={{ width: '100%', justifyContent: 'center', marginTop: 8 }}
-                  onClick={() => handleSignalOp('stats')}
+                  onClick={() => runAnalysis(() => handleSignalOp('stats'))}
                 >
                   生成全表描述性统计报表 (Mean / SD / SE)
                 </button>

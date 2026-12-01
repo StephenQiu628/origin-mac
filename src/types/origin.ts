@@ -279,6 +279,7 @@ export interface OpjuDiagnostics {
 }
 
 export interface OriginProject {
+  tabularImportWarnings?: string[];
   id: string;
   name: string;
   sourceFileName?: string;

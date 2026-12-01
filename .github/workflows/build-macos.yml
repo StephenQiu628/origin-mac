@@ -20,10 +20,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install Rust stable (Apple Silicon + Intel Universal)
@@ -34,8 +34,14 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Run Rust OPJU parser & math unit tests
+      - name: Run Rust OPJU parser tests
         run: cargo test --manifest-path crates/opju-core/Cargo.toml
+
+      - name: Check numerical engine and project validation
+        run: npm test
+
+      - name: Check TypeScript and lint
+        run: npm run build && npm run lint
 
       - name: Build Tauri v2 macOS Universal App & DMG
         uses: tauri-apps/tauri-action@v0

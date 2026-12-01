@@ -1,17 +1,16 @@
 import React, { useState } from 'react';
 import {
-  Activity,
-  BarChart3,
   Binary,
+  BookOpen,
+  ChevronDown,
   Columns2,
+  FilePlus2,
   FolderOpen,
   LineChart,
   PanelLeft,
   PanelRight,
   Save,
-  ScatterChart,
-  Sparkles,
-  Upload,
+  Table2,
 } from 'lucide-react';
 import type { OriginProject } from '../types/origin';
 
@@ -23,10 +22,12 @@ interface Props {
   onToggleLeft: () => void;
   onToggleRight: () => void;
   onToggleSplit: () => void;
+  onNewEmptyProject: () => void;
   onOpenFilePicker: () => void;
   onSaveOmacProject: () => void;
+  onOpenTemplatesModal: () => void;
   onShowDiagnostics: () => void;
-  onQuickPlotType: (plotType: 'line' | 'scatter' | 'line_symbol' | 'column' | 'stacked_offset') => void;
+  onOpenPlotPreview: () => void;
   onNewWorkbook: () => void;
 }
 
@@ -38,255 +39,171 @@ export const MacTopToolbar: React.FC<Props> = ({
   onToggleLeft,
   onToggleRight,
   onToggleSplit,
+  onNewEmptyProject,
   onOpenFilePicker,
   onSaveOmacProject,
+  onOpenTemplatesModal,
   onShowDiagnostics,
-  onQuickPlotType,
+  onOpenPlotPreview,
   onNewWorkbook,
 }) => {
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
 
-  const toggleMenu = (name: string) => setOpenMenu((m) => (m === name ? null : name));
+  // Detect native Tauri macOS desktop window (Overlay titleBarStyle reserves 78px on left for real traffic lights)
+  const isTauriDesktop =
+    typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
   return (
-    <header className="mac-topbar" onMouseLeave={() => setOpenMenu(null)}>
-      {/* Row 1: macOS Window Titlebar & Menubar */}
-      <div className="mac-window-bar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div className="mac-traffic-lights" aria-hidden="true">
-            <span className="traffic-dot close" />
-            <span className="traffic-dot minimize" />
-            <span className="traffic-dot zoom" />
-          </div>
+    <header
+      className={`mac-unified-toolbar ${isTauriDesktop ? 'is-tauri-mac' : ''}`}
+      data-tauri-drag-region
+      onMouseLeave={() => setFileMenuOpen(false)}
+    >
+      {/* Left Cluster: Sidebar Toggle + File Menu + Project Name */}
+      <div className="unified-tb-left">
+        <button
+          className={`tb-icon-btn ${leftOpen ? 'active' : ''}`}
+          title="显示/隐藏左侧项目目录"
+          onClick={onToggleLeft}
+        >
+          <PanelLeft size={15} />
+        </button>
 
-          <nav className="mac-menubar" aria-label="Application Menu">
-            <div className="mac-menu-trigger">
+        <div className="mac-menu-trigger">
+          <button
+            className={`tb-btn ${fileMenuOpen ? 'active' : ''}`}
+            onClick={() => setFileMenuOpen((v) => !v)}
+          >
+            <span>文件</span>
+            <ChevronDown size={12} />
+          </button>
+
+          {fileMenuOpen && (
+            <div className="mac-dropdown-menu">
               <button
-                className={`mac-menu-btn brand ${openMenu === 'app' ? 'open' : ''}`}
-                onClick={() => toggleMenu('app')}
+                className="mac-dropdown-item"
+                onClick={() => {
+                  setFileMenuOpen(false);
+                  onNewEmptyProject();
+                }}
               >
-                OriginMac
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <FilePlus2 size={13} /> 新建空白工程
+                </span>
+                <span className="mac-shortcut">⇧⌘N</span>
               </button>
-              {openMenu === 'app' && (
-                <div className="mac-dropdown-menu">
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onShowDiagnostics(); }}>
-                    <span>关于 OriginMac & .opju 解析引擎</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="mac-menu-trigger">
               <button
-                className={`mac-menu-btn ${openMenu === 'file' ? 'open' : ''}`}
-                onClick={() => toggleMenu('file')}
+                className="mac-dropdown-item"
+                onClick={() => {
+                  setFileMenuOpen(false);
+                  onOpenFilePicker();
+                }}
               >
-                文件 (File)
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <FolderOpen size={13} /> 打开 .opju / CSV / Excel...
+                </span>
+                <span className="mac-shortcut">⌘O</span>
               </button>
-              {openMenu === 'file' && (
-                <div className="mac-dropdown-menu">
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onOpenFilePicker(); }}>
-                    <span>打开 .opju / CSV / Excel...</span>
-                    <span className="mac-shortcut">⌘O</span>
-                  </button>
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onNewWorkbook(); }}>
-                    <span>新建科研数据表 (Workbook)</span>
-                    <span className="mac-shortcut">⌘N</span>
-                  </button>
-                  <div className="mac-dropdown-divider" />
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onSaveOmacProject(); }}>
-                    <span>保存为 .omac 原生工程</span>
-                    <span className="mac-shortcut">⌘S</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="mac-menu-trigger">
               <button
-                className={`mac-menu-btn ${openMenu === 'plot' ? 'open' : ''}`}
-                onClick={() => toggleMenu('plot')}
+                className="mac-dropdown-item"
+                onClick={() => {
+                  setFileMenuOpen(false);
+                  onNewWorkbook();
+                }}
               >
-                绘图 (Plot)
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <Table2 size={13} /> 新建数据表 (Workbook)
+                </span>
               </button>
-              {openMenu === 'plot' && (
-                <div className="mac-dropdown-menu">
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onQuickPlotType('line'); }}>
-                    <span>Line (折线图)</span>
-                  </button>
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onQuickPlotType('scatter'); }}>
-                    <span>Scatter (散点图)</span>
-                  </button>
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onQuickPlotType('line_symbol'); }}>
-                    <span>Line + Symbol (点线图)</span>
-                  </button>
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onQuickPlotType('stacked_offset'); }}>
-                    <span>Stacked Lines by Y Offset (偏移堆叠谱)</span>
-                  </button>
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onQuickPlotType('column'); }}>
-                    <span>Column / Bar (分组柱状图)</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="mac-menu-trigger">
+              <div className="mac-dropdown-divider" />
               <button
-                className={`mac-menu-btn ${openMenu === 'view' ? 'open' : ''}`}
-                onClick={() => toggleMenu('view')}
+                className="mac-dropdown-item"
+                onClick={() => {
+                  setFileMenuOpen(false);
+                  onSaveOmacProject();
+                }}
               >
-                视图 (View)
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <Save size={13} /> 保存工程 (.omac)
+                </span>
+                <span className="mac-shortcut">⌘S</span>
               </button>
-              {openMenu === 'view' && (
-                <div className="mac-dropdown-menu">
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onToggleLeft(); }}>
-                    <span>切换左侧 Project Explorer</span>
-                  </button>
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onToggleRight(); }}>
-                    <span>切换右侧属性与拟合检查器</span>
-                  </button>
-                  <button className="mac-dropdown-item" onClick={() => { setOpenMenu(null); onToggleSplit(); }}>
-                    <span>切换表图并排分屏联动 (Split View)</span>
-                  </button>
-                </div>
-              )}
+              <div className="mac-dropdown-divider" />
+              <button
+                className="mac-dropdown-item"
+                onClick={() => {
+                  setFileMenuOpen(false);
+                  onOpenTemplatesModal();
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <BookOpen size={13} /> 科研示例模版库...
+                </span>
+              </button>
             </div>
-          </nav>
-        </div>
-
-        <div className="mac-project-pill" title={project.name}>
-          <Sparkles size={12} color="#2563EB" />
-          <span>{project.name}</span>
-          {project.opjuDiagnostics && (
-            <span style={{ color: 'var(--accent-teal)', fontWeight: 700 }}>
-              [{project.opjuDiagnostics.magicHeader.split(/\s+/)[0]}]
-            </span>
           )}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <button
-            className={`tb-btn ${leftOpen ? 'active' : ''}`}
-            style={{ height: 24, padding: '0 6px' }}
-            title="显示/隐藏 Project Explorer"
-            onClick={onToggleLeft}
-          >
-            <PanelLeft size={14} />
-          </button>
-          <button
-            className={`tb-btn ${splitActive ? 'active' : ''}`}
-            style={{ height: 24, padding: '0 6px' }}
-            title="表图左右分屏联动"
-            onClick={onToggleSplit}
-          >
-            <Columns2 size={14} />
-          </button>
-          <button
-            className={`tb-btn ${rightOpen ? 'active' : ''}`}
-            style={{ height: 24, padding: '0 6px' }}
-            title="显示/隐藏右侧检查器"
-            onClick={onToggleRight}
-          >
-            <PanelRight size={14} />
-          </button>
-        </div>
-      </div>
-
-      {/* Row 2: Scientific Quick Action Ribbon */}
-      <div className="mac-action-toolbar">
-        <div className="toolbar-cluster">
-          <button
-            id="open-opju-btn"
-            className="tb-btn primary"
-            onClick={onOpenFilePicker}
-            title="打开 Origin .opju 工程、CSV 或 Excel 文件 (支持直接拖入窗口)"
-          >
-            <FolderOpen size={14} /> 打开 .opju / 数据
-          </button>
-          <button
-            className="tb-btn subtle-outline"
-            onClick={onSaveOmacProject}
-            title="导出保存完整工程 (.omac)"
-          >
-            <Save size={14} /> 保存工程
-          </button>
-          {project.opjuDiagnostics && (
-            <button
-              id="opju-diag-btn"
-              className="tb-btn subtle-outline"
-              onClick={onShowDiagnostics}
-              title="查看 .opju 二进制块解析诊断与内嵌原图对照"
-            >
-              <Binary size={14} color="#0891B2" /> .opju 解析诊断
-            </button>
-          )}
-          <a
-            href="/OriginMac_Trial.html"
-            download="OriginMac_Trial.html"
-            className="tb-btn subtle-outline"
-            style={{ textDecoration: 'none' }}
-            title="将单文件离线试用版下载到 Mac 本地 Downloads 目录"
-          >
-            ⬇ 下载离线版到 Mac
-          </a>
-          <a
-            href="/origin-mac-source.zip"
-            download="origin-mac-source.zip"
-            className="tb-btn subtle-outline"
-            style={{ textDecoration: 'none' }}
-            title="下载完整 Tauri v2 + Rust 源码包 (含 macOS .dmg 自动构建配置)"
-          >
-            📦 下载源码包 (.zip)
-          </a>
-          <button
-            className="tb-btn subtle-outline"
-            title="在内置浏览器中一键复制源码包 Base64，贴入 Mac 终端即可一键还原并推送 GitHub 打包 .dmg"
-            onClick={async () => {
-              try {
-                const res = await fetch('/origin-mac-source.zip');
-                const buf = await res.arrayBuffer();
-                const bytes = new Uint8Array(buf);
-                let bin = '';
-                for (let i = 0; i < bytes.length; i += 0x8000) {
-                  bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-                }
-                await navigator.clipboard.writeText(btoa(bin));
-                alert(
-                  '已复制完整源码包 (Base64) 到剪贴板！\n请在 Mac 终端粘贴运行：\npbpaste | base64 -d > ~/Downloads/origin-mac-source.zip && unzip -o ~/Downloads/origin-mac-source.zip -d ~/origin-mac && cd ~/origin-mac'
-                );
-              } catch {
-                alert('复制失败，请点击预览窗右上角「在外部浏览器中打开」后再点击下载按钮。');
-              }
-            }}
-          >
-            📋 复制源码包
-          </button>
         </div>
 
         <div className="toolbar-sep" />
 
-        <div className="toolbar-cluster">
-          <span style={{ fontSize: 11, color: 'var(--text-muted)', marginRight: 2 }}>快速作图:</span>
-          <button className="tb-btn" onClick={() => onQuickPlotType('line')} title="折线图">
-            <Activity size={13} /> 折线
-          </button>
-          <button className="tb-btn" onClick={() => onQuickPlotType('scatter')} title="散点图">
-            <ScatterChart size={13} /> 散点
-          </button>
-          <button className="tb-btn" onClick={() => onQuickPlotType('line_symbol')} title="点线图">
-            <LineChart size={13} /> 点线
-          </button>
-          <button className="tb-btn" onClick={() => onQuickPlotType('column')} title="柱状图">
-            <BarChart3 size={13} /> 柱状
-          </button>
-          <button className="tb-btn" onClick={() => onQuickPlotType('stacked_offset')} title="堆叠偏移谱图">
-            堆叠谱
-          </button>
+        <div className="unified-project-title" data-tauri-drag-region title={project.name}>
+          <span className="project-name-text" data-tauri-drag-region>{project.name}</span>
+          {project.opjuDiagnostics && (
+            <span className="project-format-tag" data-tauri-drag-region>
+              {project.opjuDiagnostics.magicHeader.split(/\s+/)[0]}
+            </span>
+          )}
         </div>
+      </div>
 
-        <div className="toolbar-cluster" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          <Upload size={12} /> 支持拖拽 `.opju` / `.csv` / `.xlsx` 到任意区域
-        </div>
+      {/* Center Cluster: Primary Focused Actions (No Accidental Auto-Creation!) */}
+      <div className="unified-tb-center">
+        <button
+          id="open-opju-btn"
+          className="tb-btn subtle-outline"
+          onClick={onOpenFilePicker}
+          title="导入 Origin .opju 工程或 CSV / Excel 数据 (支持直接拖入窗口)"
+        >
+          <FolderOpen size={13} /> 打开 .opju / 数据
+        </button>
+
+        <button
+          id="open-plot-preview-btn"
+          className="tb-btn primary"
+          onClick={onOpenPlotPreview}
+          title="打开交互式绘图预览：自由切换折线/散点/柱状/堆叠并实时预览，确认后再加入项目"
+        >
+          <LineChart size={13} /> 绘图预览...
+        </button>
+
+        {project.opjuDiagnostics && (
+          <button
+            id="opju-diag-btn"
+            className="tb-btn subtle-outline"
+            onClick={onShowDiagnostics}
+            title="查看 .opju 二进制块级解析报告与原图对照"
+          >
+            <Binary size={13} color="#0891B2" /> .opju 诊断
+          </button>
+        )}
+      </div>
+
+      {/* Right Cluster: Layout Controls */}
+      <div className="unified-tb-right">
+        <button
+          className={`tb-icon-btn ${splitActive ? 'active' : ''}`}
+          title="切换表图并排分屏联动"
+          onClick={onToggleSplit}
+        >
+          <Columns2 size={15} />
+        </button>
+        <button
+          className={`tb-icon-btn ${rightOpen ? 'active' : ''}`}
+          title="显示/隐藏右侧属性与拟合检查器"
+          onClick={onToggleRight}
+        >
+          <PanelRight size={15} />
+        </button>
       </div>
     </header>
   );

@@ -52,13 +52,13 @@ export const OpjuDiagnosticModal: React.FC<Props> = ({
               </div>
             </div>
             <div className="insp-group" style={{ marginBottom: 0 }}>
-              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>FPC 解压数据列</div>
+              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>已识别数据列</div>
               <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 12.5, color: 'var(--accent-green)' }}>
                 {diagnostics.parsedColumns} 列 / {diagnostics.parsedWorkbooks} 工作簿
               </div>
             </div>
             <div className="insp-group" style={{ marginBottom: 0 }}>
-              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>自动重建图表</div>
+              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>已恢复原图对象</div>
               <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 12.5 }}>
                 {diagnostics.parsedGraphs} 张
               </div>
@@ -106,7 +106,7 @@ export const OpjuDiagnosticModal: React.FC<Props> = ({
           )}
 
           <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 6 }}>
-            已解码的二进制 FPC 数据集区块 ({diagnostics.chunks.length})
+            数据集与元数据块 ({diagnostics.chunks.length})
           </div>
           <table className="origin-report-table">
             <thead>

@@ -1,13 +1,26 @@
+//! Conservative native OPJU subset. No vendor code, fabricated values or write support.
+//! Algorithm/evidence references and reproducible fixture details: docs/opju-parser-evidence.md.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParsedDataset {
     pub book: String,
     pub col_name: String,
+    pub raw_name: String,
+    pub sheet_index: usize,
     pub offset: usize,
+    pub data_offset: usize,
+    pub data_end: usize,
     pub capacity: usize,
     pub count: usize,
+    pub first_row: usize,
+    /// Numeric view retained for existing native consumers. Text is in text_values.
     pub values: Vec<Option<f64>>,
+    pub text_values: BTreeMap<usize, String>,
+    pub unresolved_rows: Vec<usize>,
+    pub fpc_blocks: usize,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -15,6 +28,7 @@ pub struct OpjuParseSummary {
     pub magic_header: String,
     pub file_size: usize,
     pub datasets: Vec<ParsedDataset>,
+    pub warnings: Vec<String>,
 }
 
 fn read_uleb128(data: &[u8], start: usize) -> Option<(usize, usize)> {
@@ -45,7 +59,7 @@ pub fn decompress_fpc_doubles(
     let mut pos = start;
     let p_log2 = *data.get(pos)?;
     pos += 1;
-    if p_log2 > 20 {
+    if !(1..=20).contains(&p_log2) {
         return None;
     }
 
@@ -99,7 +113,7 @@ pub fn decompress_fpc_doubles(
             last_val = val;
 
             let num = f64::from_le_bytes(val.to_le_bytes());
-            if !num.is_finite() || (num < -1e-299 && num > -1.24e-300) {
+            if !num.is_finite() || num == -1.23456789e-300 {
                 out.push(None);
             } else {
                 out.push(Some(num));
@@ -111,122 +125,252 @@ pub fn decompress_fpc_doubles(
     Some((out, pos))
 }
 
-fn extract_ascii_name_before(data: &[u8], pos: usize) -> Option<String> {
-    let start = pos.saturating_sub(96);
-    for p in (start + 1..pos).rev() {
-        let len = data[p - 1] as usize;
-        if (2..=48).contains(&len) && p + len <= pos {
-            let slice = &data[p..p + len];
-            if slice.iter().all(|&b| {
-                b.is_ascii_alphanumeric() || b == b'_' || b == b'.' || b == b'-'
-            }) {
-                return String::from_utf8(slice.to_vec()).ok();
+/// Only the independently verified short zero-run subset; extensions fail closed.
+fn decode_short_zero_run(src: &[u8], expected: usize) -> Option<Vec<u8>> {
+    if expected > 65_536 { return None; }
+    let mut out = Vec::with_capacity(expected);
+    let mut p = 0;
+    while p < src.len() {
+        let token = src[p]; p += 1;
+        if token == 0 || token >= 0xc0 { return None; }
+        let n = if token < 128 { token as usize } else { (token as usize & 127) + 3 };
+        if out.len() + n > expected { return None; }
+        if token < 128 {
+            out.extend_from_slice(src.get(p..p+n)?); p += n;
+        } else { out.resize(out.len()+n, 0); }
+    }
+    (out.len() == expected).then_some(out)
+}
+
+fn u64_le(data: &[u8], p: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(data.get(p..p+8)?.try_into().ok()?))
+}
+fn i32_le(data: &[u8], p: usize) -> Option<i32> {
+    Some(i32::from_le_bytes(data.get(p..p+4)?.try_into().ok()?))
+}
+fn split_name(name: &str) -> Option<(String, String, usize)> {
+    let (book, rest) = name.rsplit_once('_')?;
+    if book.is_empty() || rest.is_empty() || name.chars().any(char::is_control) { return None; }
+    let (column, sheet) = match rest.rsplit_once('@') {
+        Some((c, index)) => (c, index.parse::<usize>().ok()?),
+        None => (rest, 1),
+    };
+    if column.is_empty() || sheet == 0 { return None; }
+    Some((book.to_owned(), column.to_owned(), sheet))
+}
+
+#[derive(Clone)]
+enum Cell { Number(f64), Text(String), Empty, Unresolved }
+struct Packet<'a> { data: &'a [u8], p: usize }
+impl Packet<'_> {
+    fn read(&mut self) -> Result<usize, &'static str> {
+        let (n, p) = read_uleb128(self.data, self.p).ok_or("truncated ULEB128")?;
+        self.p = p; Ok(n)
+    }
+    fn scalar(&mut self) -> Result<Cell, &'static str> {
+        let tag = *self.data.get(self.p).ok_or("truncated scalar")?; self.p += 1;
+        let width = match tag { 0x50 => 8, 0x64 => 0, 0x1a => 2, 0x2c => 4, _ => return Err("unsupported scalar") };
+        let raw = self.data.get(self.p..self.p+width).ok_or("truncated scalar payload")?;
+        self.p += width;
+        if tag == 0x50 {
+            let value = f64::from_le_bytes(raw.try_into().map_err(|_| "invalid double width")?);
+            Ok(if value.is_finite() && value != -1.23456789e-300 { Cell::Number(value) } else { Cell::Empty })
+        } else {
+            // Width is observed; meaning still lacks an independent Origin oracle.
+            Ok(Cell::Unresolved)
+        }
+    }
+    fn text(&mut self) -> Result<Cell, &'static str> {
+        let length = self.read()?;
+        if length == 0 { return Ok(Cell::Empty); }
+        let end = self.p.checked_add(length).ok_or("text length overflow")?;
+        let raw = self.data.get(self.p..end).ok_or("text crosses packet boundary")?;
+        let value = std::str::from_utf8(raw).map_err(|_| "invalid UTF-8 cell")?;
+        self.p = end; Ok(Cell::Text(value.to_owned()))
+    }
+}
+
+fn decode_packet(data: &[u8], capacity: usize) -> Result<(Vec<Cell>, usize), &'static str> {
+    if data.len() < 4 || data[data.len()-2..] != [0xce, 0xfa] { return Err("invalid packet ending"); }
+    let mut input = Packet { data: &data[..data.len()-2], p: 0 };
+    if input.data.first() != Some(&5) { return Err("compact integer/index encoding not supported"); }
+    input.p = 1;
+    if input.read()? != capacity { return Err("header and packet capacity mismatch"); }
+    let mut cells = Vec::with_capacity(capacity);
+    let mut blocks = 0;
+    while cells.len() < capacity {
+        let marker = input.data.get(input.p..input.p+2).ok_or("truncated segment marker")?;
+        input.p += 2;
+        if marker == [0, 0] { cells.push(input.scalar()?); continue; }
+        if marker != [255, 255] { return Err("unknown segment marker"); }
+        let count = input.read()?;
+        let kind = input.read()?;
+        if count == 0 || count > capacity-cells.len() || kind > 1 { return Err("invalid segment count/type"); }
+        let end_row = cells.len()+count;
+        while cells.len() < end_row {
+            let descriptor = input.read()?;
+            let run = descriptor / 2 + descriptor % 2;
+            if run == 0 || run > end_row-cells.len() { return Err("run crosses declared segment"); }
+            if descriptor % 2 == 1 && kind == 0 {
+                let (values, end) = decompress_fpc_doubles(input.data, input.p, run).ok_or("invalid or truncated FPC block")?;
+                input.p = end; blocks += 1;
+                cells.extend(values.into_iter().map(|v| v.map_or(Cell::Empty, Cell::Number)));
+            } else if descriptor % 2 == 1 {
+                for _ in 0..run { cells.push(input.text()?); }
+            } else {
+                let value = if kind == 1 { input.text()? } else { input.scalar()? };
+                cells.extend(std::iter::repeat(value).take(run));
             }
         }
     }
-    None
+    if input.p != input.data.len() { return Err("packet length mismatch"); }
+    Ok((cells, blocks))
 }
 
 pub fn parse_opju_bytes(data: &[u8]) -> OpjuParseSummary {
-    let first_nl = data.iter().position(|&b| b == b'\n').unwrap_or(32.min(data.len()));
-    let magic_header = String::from_utf8_lossy(&data[..first_nl]).trim().to_string();
-
-    let mut datasets = Vec::new();
-    let mut i = 0x40usize.min(data.len());
-    let mut seen_offsets = std::collections::HashSet::new();
-
-    while i + 12 < data.len() {
-        if data[i] == 0xff && data[i + 1] == 0xff {
-            let mut found_header = None;
-            for back in 2..=5 {
-                if i >= back {
-                    let h_start = i - back;
-                    if data[h_start] == 0x05 {
-                        if let Some((cap, next)) = read_uleb128(data, h_start + 1) {
-                            if next == i && (1..=2_000_000).contains(&cap) {
-                                found_header = Some((h_start, cap));
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-
-            if let Some((h_start, cap)) = found_header {
-                if !seen_offsets.contains(&h_start) {
-                    if let Some((cnt, p1)) = read_uleb128(data, i + 2) {
-                        if cnt >= 1 && cnt <= cap + 1024 {
-                            if let Some((_, p2)) = read_uleb128(data, p1) {
-                                if let Some((_, p3)) = read_uleb128(data, p2) {
-                                    if let Some((values, end_pos)) =
-                                        decompress_fpc_doubles(data, p3, cnt)
-                                    {
-                                        seen_offsets.insert(h_start);
-                                        let raw_name = extract_ascii_name_before(data, h_start)
-                                            .unwrap_or_else(|| format!("Book1_Col{}", datasets.len() + 1));
-                                        let (book, col_name) = match raw_name.rsplit_once('_') {
-                                            Some((b, c)) if !b.is_empty() && !c.is_empty() => {
-                                                (b.to_string(), c.to_string())
-                                            }
-                                            _ => ("Book1".to_string(), raw_name),
-                                        };
-                                        datasets.push(ParsedDataset {
-                                            book,
-                                            col_name,
-                                            offset: h_start,
-                                            capacity: cap,
-                                            count: cnt,
-                                            values,
-                                        });
-                                        i = end_pos.saturating_sub(1);
-                                        continue;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    let first_nl = data.iter().take(80).position(|&b| b == b'\n').unwrap_or(32.min(data.len()));
+    let mut summary = OpjuParseSummary {
+        magic_header: String::from_utf8_lossy(&data[..first_nl]).trim().to_owned(),
+        file_size: data.len(), datasets: Vec::new(),
+        warnings: vec!["Partial OPJU recovery; original sheets names, folders, graph objects, designations, metadata and computed references are not restored. No semantic save support.".into()],
+    };
+    if !data.starts_with(b"CPYUA ") {
+        summary.warnings.push("Unsupported file signature; no heuristic data fabricated".into());
+        return summary;
+    }
+    let mut offset = 0usize;
+    let mut budget = 0usize;
+    while offset + 30 < data.len() {
+        let start = offset; offset += 1;
+        if data[start] != 0x80 { continue; }
+        let size = data[start+1] as usize;
+        let end = start+2+size;
+        if size == 0 || size >= 128 || end+26 > data.len() { continue; }
+        let Some(header) = decode_short_zero_run(&data[start+2..end], 147) else { continue };
+        if data[end] != 0x18 || u64_le(data, end+1) != Some(24) || data[end+25] != 10 { continue; }
+        let Some(length) = u64_le(data, end+9).and_then(|v| usize::try_from(v).ok()) else { continue };
+        let data_offset = end+26;
+        if length < 4 || length > data.len()-data_offset { continue; }
+        let data_end = data_offset+length;
+        if data[data_end-2..data_end] != [0xce, 0xfa] { continue; }
+        let raw = &header[88..113];
+        let raw = &raw[..raw.iter().position(|&b| b == 0).unwrap_or(raw.len())];
+        let Ok(name) = std::str::from_utf8(raw) else { continue };
+        let Some((book, col_name, sheet_index)) = split_name(name) else { continue };
+        let capacity = i32_le(&header, 25).unwrap_or(-1);
+        let first = i32_le(&header, 29).unwrap_or(-1);
+        let last = i32_le(&header, 33).unwrap_or(-1);
+        if !(0..=2_000_000).contains(&capacity) || first < 0 || last < first || last > capacity { continue; }
+        let capacity = capacity as usize;
+        let count = last as usize;
+        if budget+capacity > 5_000_000 || summary.datasets.len() >= 10_000 {
+            summary.warnings.push("Recovery stopped at resource budget (5 million capacity slots / 10000 columns)".into()); break;
         }
-        i += 1;
+        budget += capacity;
+        let mut record = ParsedDataset { book, col_name, raw_name: name.to_owned(), sheet_index,
+            offset: start, data_offset, data_end, capacity, count, first_row: first as usize,
+            values: Vec::with_capacity(count), text_values: BTreeMap::new(), unresolved_rows: Vec::new(), fpc_blocks: 0, warnings: Vec::new() };
+        let decoded = if first != 0 {
+            Err("nonzero firstRow alignment is not independently verified")
+        } else {
+            decode_packet(&data[data_offset..data_end], capacity)
+        };
+        match decoded {
+            Ok((cells, blocks)) => {
+                record.fpc_blocks = blocks;
+                for (row, cell) in cells.into_iter().take(count).enumerate() {
+                    match cell {
+                        Cell::Number(value) => record.values.push(Some(value)),
+                        Cell::Text(value) => { record.values.push(None); record.text_values.insert(row, value); },
+                        Cell::Empty => record.values.push(None),
+                        Cell::Unresolved => { record.values.push(None); record.unresolved_rows.push(row); },
+                    }
+                }
+                if !record.unresolved_rows.is_empty() { record.warnings.push("Unverified scalar/constant values retained as null with row positions; not zero or known missing".into()); }
+                if record.text_values.values().any(|v| v.starts_with("cell://")) { record.warnings.push("Raw cell:// references retained, not evaluated".into()); }
+            },
+            Err(message) => {
+                record.values.resize(count, None);
+                record.unresolved_rows.extend(0..count);
+                record.warnings.push(message.into());
+            },
+        }
+        summary.datasets.push(record);
+        offset = data_end;
     }
-
-    OpjuParseSummary {
-        magic_header,
-        file_size: data.len(),
-        datasets,
-    }
+    summary
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
-
+    const GOLDEN: &[u8] = &[12, 0xe7, 0x7b, 0x14, 0xae, 0x47, 0xe1, 0x7a, 0x84, 0x3f, 0xfc, 0xca, 0x4c, 0xa6, 0xdc, 0x7d, 2];
     #[test]
-    fn test_parse_real_opju_samples_if_present() {
-        let sample_path = Path::new("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5d5948c2-7139-4d9a-9641-6ed083147ef8/scratch/opju_samples/Extended_Data_Fig_6.opju");
-        if sample_path.exists() {
-            let bytes = std::fs::read(sample_path).expect("read sample");
-            let summary = parse_opju_bytes(&bytes);
-            assert!(summary.magic_header.starts_with("CPYU"));
-            assert!(!summary.datasets.is_empty(), "should extract FPC datasets");
-            let first = &summary.datasets[0];
-            assert_eq!(first.book, "SE");
-            assert_eq!(first.col_name, "A");
-            assert_eq!(first.values[0], Some(0.5));
-            assert_eq!(first.values[1], Some(1.0));
+    fn recorded_fpc_pair_and_truncation() {
+        assert_eq!(decompress_fpc_doubles(GOLDEN, 0, 2), Some((vec![Some(0.01), Some(0.010756)], GOLDEN.len())));
+        for n in 0..GOLDEN.len() { assert!(decompress_fpc_doubles(&GOLDEN[..n], 0, 2).is_none()); }
+        assert!(decompress_fpc_doubles(&[21, 0], 0, 1).is_none());
+    }
+    #[test]
+    fn exact_missing_sentinel_preserves_nearby_numbers() {
+        for value in [-1.23456789e-300_f64, -2e-300] {
+            let mut data = vec![12, 7]; data.extend(value.to_le_bytes());
+            let expected = if value == -2e-300 { Some(value) } else { None };
+            assert_eq!(decompress_fpc_doubles(&data, 0, 1).unwrap().0, [expected]);
         }
     }
-
     #[test]
-    fn test_parse_eis_opju_sample_if_present() {
-        let sample_path = Path::new("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5d5948c2-7139-4d9a-9641-6ed083147ef8/scratch/opju_samples/2019-06-27_pp_rh_EIS.opju");
-        if sample_path.exists() {
-            let bytes = std::fs::read(sample_path).expect("read EIS sample");
-            let summary = parse_opju_bytes(&bytes);
-            assert!(summary.magic_header.starts_with("CPYU"));
-            assert!(!summary.datasets.is_empty());
-        }
+    fn zero_run_rejects_extensions_truncation_and_wrong_size() {
+        assert_eq!(decode_short_zero_run(&[1, 65, 128], 4), Some(vec![65, 0, 0, 0]));
+        assert!(decode_short_zero_run(&[192], 67).is_none());
+        assert!(decode_short_zero_run(&[2, 65], 2).is_none());
+        assert!(decode_short_zero_run(&[128], 2).is_none());
+    }
+    #[test]
+    fn grouped_runs_preserve_unknown_constant_positions() {
+        let mut packet = vec![5, 4, 255, 255, 4, 0, 2, 100, 3]; packet.extend(GOLDEN);
+        packet.extend([2, 100, 206, 250]);
+        let (cells, blocks) = decode_packet(&packet, 4).unwrap();
+        assert_eq!(blocks, 1); assert!(matches!(cells[0], Cell::Unresolved));
+        assert!(matches!(cells[1], Cell::Number(v) if v == 0.01));
+        assert!(matches!(cells[3], Cell::Unresolved));
+        packet[8] = 11; assert!(decode_packet(&packet, 4).is_err());
+    }
+    #[test]
+    fn mixed_cells_are_not_coerced_or_evaluated() {
+        let mut packet = vec![5, 4, 255, 255, 2, 0, 3]; packet.extend(GOLDEN);
+        packet.extend([255, 255, 2, 1, 3, 6]); packet.extend("中文".as_bytes()); packet.extend([0, 206, 250]);
+        let (cells, _) = decode_packet(&packet, 4).unwrap();
+        assert!(matches!(&cells[2], Cell::Text(v) if v == "中文"));
+        assert!(matches!(cells[3], Cell::Empty));
+        assert_eq!(split_name("实验_A@10"), Some(("实验".into(), "A".into(), 10)));
+    }
+    #[test]
+    fn invalid_signature_never_fabricates_rows() {
+        assert!(parse_opju_bytes(b"unrecognized input").datasets.is_empty());
+        assert!(parse_opju_bytes(b"CPYUA 4.3683 132\n").datasets.is_empty());
+    }
+    #[test]
+    fn private_peba_fixture_when_available() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/fixtures/peba-original.opju");
+        if !path.exists() { eprintln!("SKIP private PEBA fixture absent (unit tests still run)"); return; }
+        let mut bytes = std::fs::read(path).unwrap();
+        let parsed = parse_opju_bytes(&bytes);
+        assert_eq!(parsed.datasets.len(), 206);
+        assert_eq!(parsed.datasets.iter().map(|d| (&d.book, d.sheet_index)).collect::<std::collections::HashSet<_>>().len(), 24);
+        assert_eq!(parsed.datasets.iter().flat_map(|d| &d.values).filter(|v| v.is_some()).count(), 13327);
+        assert_eq!(parsed.datasets.iter().map(|d| d.text_values.len()).sum::<usize>(), 160);
+        assert_eq!(parsed.datasets.iter().map(|d| d.unresolved_rows.len()).sum::<usize>(), 3986);
+        assert_eq!(parsed.datasets.iter().map(|d| d.fpc_blocks).sum::<usize>(), 135);
+        assert_eq!(parsed.datasets[0].values[100], Some(14.667184));
+        assert_eq!(parsed.datasets[0].values[199], Some(20000.0));
+        assert_eq!(parsed.datasets[1].values[60], Some(56.049808));
+        assert_eq!(parsed.datasets[1].values[61..66], [None;5]);
+        assert_eq!(parsed.datasets[1].values[66], Some(1.068902));
+        bytes[318] = 255;
+        let damaged = parse_opju_bytes(&bytes);
+        assert_eq!(damaged.datasets.len(), 206);
+        assert_eq!(damaged.datasets[0].unresolved_rows.len(), 200);
+        assert_eq!(damaged.datasets[1].values[0], Some(0.23067));
     }
 }
