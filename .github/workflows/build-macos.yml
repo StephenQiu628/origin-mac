@@ -52,11 +52,7 @@ jobs:
         run: npm run build && npm run lint
 
       - name: Build Tauri v2 macOS Universal App & DMG
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          args: ${{ matrix.args }}
+        run: npm run tauri:build -- ${{ matrix.args }}
 
       - name: Verify packaged signatures and DMG checksums
         shell: bash
