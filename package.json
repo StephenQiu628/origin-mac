@@ -1,7 +1,7 @@
 {
   "name": "origin-mac",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.6.1",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
@@ -11,7 +11,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "test:rust": "cargo test --manifest-path crates/opju-core/Cargo.toml",
-    "test": "node --import ./scripts/opju-loader.mjs --test tests/*.test.ts tests/*.test.mjs"
+    "test": "node --import ./scripts/opju-loader.mjs --test tests/*.test.ts tests/*.test.mjs",
+    "test:python": "PYTHONPATH=python python3 -m unittest discover -s python/tests -v"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

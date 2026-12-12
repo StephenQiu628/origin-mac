@@ -25,12 +25,17 @@ import {
   type PeakShapeMode,
 } from '../core/mathEngine';
 import { COLOR_PALETTES } from '../core/palettesAndPresets';
+import { requireEditableWorksheet } from '../core/opjuCellStatus';
+import { isOpjuVerificationSheet } from '../core/opjuCellStatus';
+import { formatOpjuFieldLabel } from '../core/opjuMigration';
 
 interface Props {
   project: OriginProject;
   activeGraph: GraphPage | null;
   activeWorkbook: Workbook | null;
   selection: InspectorSelection;
+  forcedTab?: 'style' | 'fit' | 'signal' | null;
+  forcedFitModel?: BuiltinFitModelId | null;
   onSelect: (sel: InspectorSelection) => void;
   onUpdateGraph: (graphId: string, updater: (prev: GraphPage) => GraphPage) => void;
   onUpdateWorkbook: (wbId: string, updater: (prev: Workbook) => Workbook) => void;
@@ -42,6 +47,8 @@ export const RightInspectorPanel: React.FC<Props> = ({
   activeGraph,
   activeWorkbook,
   selection,
+  forcedTab,
+  forcedFitModel,
   onSelect,
   onUpdateGraph,
   onUpdateWorkbook,
@@ -52,10 +59,12 @@ export const RightInspectorPanel: React.FC<Props> = ({
     setAnalysisError('');
     try { action(); } catch (error) { setAnalysisError(error instanceof Error ? error.message : String(error)); }
   };
-  const [tab, setTab] = useState<'style' | 'fit' | 'signal'>(activeGraph ? 'style' : 'signal');
+  const [tab, setTab] = useState<'style' | 'fit' | 'signal'>(forcedTab ?? (activeGraph ? 'style' : 'signal'));
+  React.useEffect(() => { if (forcedTab) setTab(forcedTab); }, [forcedTab]);
 
   // Nonlinear Fit Controls
-  const [fitModel, setFitModel] = useState<BuiltinFitModelId>('Linear');
+  const [fitModel, setFitModel] = useState<BuiltinFitModelId>(forcedFitModel ?? 'Linear');
+  React.useEffect(() => { if (forcedFitModel) setFitModel(forcedFitModel); }, [forcedFitModel]);
   const [customFormula, setCustomFormula] = useState('a * exp(-b * x) + c');
   const [selectedCurveIdForFit, setSelectedCurveIdForFit] = useState<string>('');
   const [lastFitSummary, setLastFitSummary] = useState<string>('');
@@ -89,6 +98,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
     const xCol = sh?.columns.find((c) => c.id === curve.xColId);
     const yCol = sh?.columns.find((c) => c.id === curve.yColId);
     if (!xCol || !yCol) return { xs: [], ys: [] };
+    if (sh) requireEditableWorksheet(sh);
 
     const masked = new Set([...(xCol.maskedRows ?? []), ...(yCol.maskedRows ?? [])]);
     const xs: number[] = [];
@@ -130,6 +140,10 @@ export const RightInspectorPanel: React.FC<Props> = ({
     if (!wb) return;
     const sh = wb.sheets.find((s) => s.id === targetCurve.sheetId) ?? wb.sheets[0];
     if (!sh) return;
+    if (isOpjuVerificationSheet(sh)) {
+      setLastFitSummary('OPJU 原始核对表为只读，请先在工作表顶部点击「生成可编辑副本」后再执行拟合。');
+      return;
+    }
 
     const stamp = Date.now();
     const fitXId = `col_fit_x_${stamp}`;
@@ -249,6 +263,10 @@ export const RightInspectorPanel: React.FC<Props> = ({
     if (!wb) return;
     const sh = wb.sheets.find((s) => s.id === targetCurve.sheetId) ?? wb.sheets[0];
     if (!sh) return;
+    if (isOpjuVerificationSheet(sh)) {
+      setLastPeakSummary('OPJU 原始核对表为只读，请先在工作表顶部点击「生成可编辑副本」后再执行分峰。');
+      return;
+    }
 
     const stamp = Date.now();
     const pkPalette = ['#2B8A3E', '#E67700', '#1A56DB', '#9333EA', '#0891B2', '#BE185D'];
@@ -405,6 +423,7 @@ export const RightInspectorPanel: React.FC<Props> = ({
 
   const handleSignalOp = (op: 'smooth' | 'normalize' | 'diff' | 'integrate' | 'stats') => {
     if (!activeWorkbook || !activeSheet || !targetSigCol) return;
+    requireEditableWorksheet(activeSheet);
     if (op === 'stats') {
       const yCols = activeSheet.columns.filter((c) => c.designation !== 'X');
       const lines = yCols.map((c) => {
@@ -412,6 +431,13 @@ export const RightInspectorPanel: React.FC<Props> = ({
         return `${c.shortName} (${st.colName}): N=${st.n}, Mean=${formatSciNumber(st.mean, 5)}, SD=${formatSciNumber(st.sd, 4)}, SE=${formatSciNumber(st.se, 4)}, Min=${formatSciNumber(st.min, 4)}, Median=${formatSciNumber(st.median, 4)}, Max=${formatSciNumber(st.max, 4)}`;
       });
       onCreateAnalysisReport('Descriptive_Stats', lines.join('\n'));
+      return;
+    }
+    if (isOpjuVerificationSheet(activeSheet)) {
+      onCreateAnalysisReport(
+        'OPJU_ReadOnly_Notice',
+        '当前工作表为 OPJU 原始数据核对表（只读）。为避免覆盖原始字节溯源，请先在工作表顶部点击「生成可编辑副本（含图表）」，再执行平滑、归一化、微分或积分。'
+      );
       return;
     }
 
@@ -757,6 +783,36 @@ export const RightInspectorPanel: React.FC<Props> = ({
                       <div className="insp-group-title">
                         <span>曲线样式: {cv.name}</span>
                       </div>
+                      {cv.opjuSource && (
+                        <div
+                          style={{
+                            marginBottom: 8,
+                            padding: '6px 8px',
+                            borderRadius: 5,
+                            background: '#f0f7ff',
+                            border: '1px solid #cce0ff',
+                            fontSize: 10.5,
+                            lineHeight: 1.45,
+                            color: '#1e3a8a',
+                          }}
+                        >
+                          <div style={{ fontWeight: 600 }}>OPJU 原样式迁移来源</div>
+                          <div>
+                            已还原：
+                            {Object.keys(cv.opjuSource.recovered).length
+                              ? Object.keys(cv.opjuSource.recovered)
+                                  .map(formatOpjuFieldLabel)
+                                  .join('、')
+                              : '无（仅数据绑定）'}
+                          </div>
+                          {cv.opjuSource.unresolvedFields.length > 0 && (
+                            <div style={{ color: '#475569' }}>
+                              默认项：
+                              {cv.opjuSource.unresolvedFields.map(formatOpjuFieldLabel).join('、')}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div className="insp-row">
                         <span className="insp-label">图型 (Type)</span>
                         <select

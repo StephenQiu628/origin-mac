@@ -160,6 +160,27 @@ test('right-axis/reversed/log rendering and additive stacked offsets use their o
   assert.equal(dataPath(svg, 'right'), 'M 400.00 400.00 L 200.00 200.00 L 0.00 0.00');
 });
 
+test('spectra leave room for wide Y labels and keep fitted lines visible under dense markers', () => {
+  const book = workbook([column('X', 'X', [1, 2, 3]), column('Y', 'Y', [200000, 500000, 300000])]);
+  const ly = layer([curve(), curve({ id: 'points', plotType: 'scatter', symbolShape: 'circle', symbolOpacity: .4 })], {
+    bounds: { left: 14, top: 9, width: 76, height: 76 },
+    yAxis: axis({ title: 'Intensity (a.u.)', min: -50000, max: 700000, majorStep: 100000 })
+  });
+  const svg = draw(ly, book);
+  const texts = [...svg.matchAll(/<text\b[^>]*>[\s\S]*?<\/text>/g)].map(m => m[0]);
+  const title = texts.find(t => attr(t, 'data-axis-part') === 'y-title');
+  const labels = texts.filter(t => attr(t, 'data-axis-part') === 'y-label');
+  const titleX = Number(attr(title, 'x')), size = Number(attr(title, 'font-size'));
+  assert.ok(titleX > size && labels.length >= 5);
+  for (const label of labels) {
+    const width = label.replace(/<[^>]+>/g, '').length * Number(attr(label, 'font-size')) * .6;
+    assert.ok(Number(attr(label, 'x')) - width > titleX + size / 2);
+  }
+  assert.ok(dataPath(svg));
+  const points = svg.match(/<g opacity="0.4">([\s\S]*?)<\/g>/);
+  assert.equal(tags(points[1], 'circle').length, 3);
+});
+
 test('Origin and ACS SVG layouts keep complete right-axis labels and title inside the page and outside the data frame', () => {
   const book = workbook([column('X', 'X', [0, 5, 10]), column('Y', 'Y', [0, 5, 10])]);
   for (const preset of ['origin_classic', 'acs']) for (const narrowRange of [false, true]) {

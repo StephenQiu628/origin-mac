@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "originmac-project"
+version = "0.6.0"
+description = "Create and edit portable OriginMac scientific projects from Python"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+originmac = "originmac.__main__:main"
+
+[tool.setuptools.package-data]
+originmac = ["project.schema.json"]

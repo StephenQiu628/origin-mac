@@ -182,3 +182,23 @@
     border-right-color: var(--border);
   }
 }
+
+/* Portable project metadata and embedded source assets. */
+.workbook-metadata { padding: 8px 14px; border-bottom: 1px solid var(--border-color, #ddd); flex-shrink: 0; font-size: 12px; }
+.workbook-metadata summary { cursor: pointer; }
+.metadata-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; padding: 12px 0; }
+.metadata-fields label, .asset-view > label { display: grid; gap: 5px; }
+.metadata-fields input, .asset-view input, .asset-view textarea { padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 5px; font: inherit; background: white; color: #111827; }
+.workbook-metadata pre, .asset-view pre { max-height: 180px; overflow: auto; white-space: pre-wrap; }
+.asset-view { height: 100%; overflow: auto; padding: 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; color: #1f2937; }
+.asset-heading { display: flex; align-items: center; gap: 12px; }
+.asset-heading h2 { margin: 0; flex: 1; font-size: 17px; }
+.asset-view textarea { min-height: 52px; resize: vertical; }
+.asset-facts, .asset-hash { font-size: 12px; overflow-wrap: anywhere; }
+.asset-preview { flex: 1; min-height: 200px; display: grid; place-items: center; border: 1px solid #e5e7eb; background: #f9fafb; padding: 16px; }
+.asset-preview img { max-width: 100%; max-height: 55vh; object-fit: contain; }
+.original-data-overlay { position: fixed; inset: 0; z-index: 1500; background: #11182766; display: grid; place-items: center; }
+.original-data-dialog { width: min(1000px, 90vw); max-height: 85vh; background: white; color: #1f2937; border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 15px 55px #0003; }
+.original-data-dialog p { font-size: 13px; margin: 0; }
+.original-data-table { overflow: auto; min-height: 0; }
+.original-data-table td { padding: 5px 12px; }

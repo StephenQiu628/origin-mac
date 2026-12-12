@@ -7,6 +7,7 @@ import {
   FolderOpen,
   FolderPlus,
   Grid,
+  Image,
   LineChart,
   Plus,
   Search,
@@ -22,6 +23,7 @@ interface Props {
   onToggleFolder: (folderId: string) => void;
   onCreateFolder: (parentId: string | null) => void;
   onRenameFolder: (folderId: string, nextName: string) => void;
+  onRenameWindow: (id: string, kind: WindowKind, name: string) => void;
   onDeleteFolder: (folderId: string) => void;
   onMoveItemToFolder: (itemId: string, kind: WindowKind, targetFolderId: string) => void;
   onDeleteWindow: (itemId: string, kind: WindowKind) => void;
@@ -36,6 +38,7 @@ export const ProjectExplorerSidebar: React.FC<Props> = ({
   onToggleFolder,
   onCreateFolder,
   onRenameFolder,
+  onRenameWindow,
   onDeleteFolder,
   onMoveItemToFolder,
   onDeleteWindow,
@@ -138,6 +141,7 @@ export const ProjectExplorerSidebar: React.FC<Props> = ({
     const mats = project.matrices.filter(
       (m) => m.folderId === fld.id && matches(m.name, m.longName)
     );
+    const assets = (project.assets ?? []).filter(a => a.folderId === fld.id && matches(a.name, a.longName));
     const notes = project.notes.filter(
       (n) => n.folderId === fld.id && matches(n.name, n.longName)
     );
@@ -326,6 +330,17 @@ export const ProjectExplorerSidebar: React.FC<Props> = ({
               );
             })}
 
+            {assets.map(a => (
+              <div key={a.id} data-dragging={draggingId === a.id || undefined}
+                {...itemMouseHandlers(a.id, 'asset')} className={`tree-item-row ${project.activeWindowId === a.id ? 'active' : ''}`}
+                style={{ paddingLeft: 24 + depth * 14 }}>
+                <Image size={13} />
+                <span className="tree-item-label" onDoubleClick={() => {
+                  const name = window.prompt('附件名称', a.name); if (name?.trim()) onRenameWindow(a.id, 'asset', name.trim());
+                }}>{a.name}</span>
+                <button className="tree-row-delete" title="删除附件" onClick={e => { e.stopPropagation(); onDeleteWindow(a.id, 'asset'); }}><Trash2 size={11} /></button>
+              </div>
+            ))}
             {/* Notes / Reports */}
             {notes.map((n) => {
               const isActive = project.activeWindowId === n.id;

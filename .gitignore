@@ -10,6 +10,8 @@ validation/fixtures/
 validation/exports/
 validation/screenshots/
 validation/previous/
+validation/origin-reference/
+scripts/kinetics-reference.task.json
 
 # Local configuration and generated output at any project level
 .env*
@@ -19,3 +21,8 @@ screenshots/
 
 # Retained local release deliverables; publish DMG through GitHub Releases
 releases/
+
+# Python SDK generated files
+__pycache__/
+*.py[cod]
+*.egg-info/

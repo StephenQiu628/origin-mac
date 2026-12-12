@@ -6,6 +6,9 @@ on:
     branches: [main]
     tags: ['v*']
 
+permissions:
+  contents: read
+
 jobs:
   build-macos:
     strategy:
@@ -40,6 +43,11 @@ jobs:
       - name: Check numerical engine and project validation
         run: npm test
 
+      - name: Check Python project round trips and native I/O
+        run: |
+          npm run test:python
+          cargo test --manifest-path src-tauri/Cargo.toml --lib
+
       - name: Check TypeScript and lint
         run: npm run build && npm run lint
 
@@ -50,8 +58,21 @@ jobs:
         with:
           args: ${{ matrix.args }}
 
+      - name: Verify packaged signatures and DMG checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle_dir=src-tauri/target/universal-apple-darwin/release/bundle/dmg
+          for dmg in "$bundle_dir"/*.dmg; do
+            bash scripts/verify-macos-bundle.sh "$dmg"
+          done
+          (cd "$bundle_dir" && shasum -a 256 *.dmg > SHA256SUMS.txt)
+
       - name: Upload macOS DMG Artifact
         uses: actions/upload-artifact@v4
         with:
           name: OriginMac-Universal-macOS-DMG
-          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          path: |
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/SHA256SUMS.txt

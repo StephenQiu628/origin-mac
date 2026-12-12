@@ -106,3 +106,54 @@ test('validation neither mutates valid project data nor drops unfamiliar metadat
   validateOriginProject(project);
   assert.equal(JSON.stringify(project), before);
 });
+
+function evidenceProject() {
+  const project = clone(buildEmptyOriginProject());
+  const column = project.workbooks[0].sheets[0].columns[0];
+  column.values = [1.2345678901234567, null, null, 'cell://Results.Value'];
+  column.unresolvedRows = [2];
+  column.opjuSource = {
+    rawDatasetName: 'Book1_A', recordOffset: 10, dataOffset: 30, dataEnd: 100, dataTypeCode: 0,
+    firstRow: 0, lastRow: 4, capacity: 10, originalColumnIndex: 0,
+    unresolvedRanges: [{ startRow: 2, rowCount: 1, sourceOffset: 40, sourceLength: 1, rawBytesHex: '64', encoding: 'scalar-0x64', reason: '未确认常量' }],
+    pendingReferences: [{ rowIndex: 3, reference: 'cell://Results.Value', kind: 'cell-reference' }], warnings: ['未知不是空白'],
+    unresolvedMetadata: ['units'], rawLabelText: 'label\r\n\0\n',
+  };
+  return project;
+}
+
+test('OMAC JSON round trip keeps unknown locations, raw byte evidence and pending references intact', () => {
+  const project = evidenceProject(), saved = JSON.stringify(project), restored = JSON.parse(saved);
+  validateOriginProject(restored);
+  assert.deepEqual(restored.workbooks[0].sheets[0].columns[0], project.workbooks[0].sheets[0].columns[0]);
+  assert.equal(JSON.stringify(restored), saved);
+});
+
+test('unknown row metadata cannot hide a value, point beyond the column or omit its evidence', () => {
+  for (const mutate of [
+    (c: ReturnType<typeof evidenceProject>['workbooks'][number]['sheets'][number]['columns'][number]) => { c.unresolvedRows = [0]; },
+    (c: ReturnType<typeof evidenceProject>['workbooks'][number]['sheets'][number]['columns'][number]) => { c.unresolvedRows = [10]; },
+    (c: ReturnType<typeof evidenceProject>['workbooks'][number]['sheets'][number]['columns'][number]) => { c.unresolvedRows = [2, 2]; },
+    (c: ReturnType<typeof evidenceProject>['workbooks'][number]['sheets'][number]['columns'][number]) => { c.opjuSource!.unresolvedRanges = []; },
+  ]) {
+    const p = evidenceProject(); mutate(p.workbooks[0].sheets[0].columns[0]);
+    assert.throws(() => validateOriginProject(p), /unresolved/);
+  }
+});
+
+test('corrupt source boundaries, hex evidence and stale references fail before rendering', () => {
+  const cases = [
+    (p: ReturnType<typeof evidenceProject>) => { p.workbooks[0].sheets[0].columns[0].opjuSource!.dataEnd = 20; },
+    (p: ReturnType<typeof evidenceProject>) => { p.workbooks[0].sheets[0].columns[0].opjuSource!.lastRow = 3; },
+    (p: ReturnType<typeof evidenceProject>) => { p.workbooks[0].sheets[0].columns[0].opjuSource!.unresolvedRanges[0].rawBytesHex = 'G0'; },
+    (p: ReturnType<typeof evidenceProject>) => { p.workbooks[0].sheets[0].columns[0].opjuSource!.unresolvedRanges[0].sourceOffset = 101; },
+    (p: ReturnType<typeof evidenceProject>) => { p.workbooks[0].sheets[0].columns[0].values[3] = 'replaced'; },
+    (p: ReturnType<typeof evidenceProject>) => { p.workbooks[0].sheets[0].columns[0].opjuSource!.pendingReferences = []; },
+    (p: ReturnType<typeof evidenceProject>) => { Reflect.set(p.workbooks[0].sheets[0].columns[0].opjuSource!, 'rawLabelText', 1); },
+    (p: ReturnType<typeof evidenceProject>) => { p.workbooks[0].sheets[0].columns[0].opjuSource!.unresolvedMetadata = ['units', 'units']; },
+  ];
+  for (const mutate of cases) {
+    const p = evidenceProject(); mutate(p);
+    assert.throws(() => validateOriginProject(p), /opjuSource/);
+  }
+});

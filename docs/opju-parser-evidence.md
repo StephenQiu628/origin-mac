@@ -1,5 +1,7 @@
 # Native OPJU recovery: PEBA evidence, 2026-12-01
 
+Historical measurements below are dated snapshots. The **2026-12-06** section at the end records the current kinetics reader and supersedes the earlier recovery counts; historical failures are retained for traceability.
+
 This is a bounded, partial reader. It is **not** a complete OPJU reader/writer or an Origin save compatibility claim. No vendor binary was decompiled and no Orglab code/library was used. Algorithms are independently implemented from published algorithm descriptions and observable file bytes. The TypeScript reader is the application import path; Rust exposes the numeric/text dataset core. Rust does not yet expose the additional TypeScript object metadata or embedded previews.
 
 ## Input and provenance
@@ -101,3 +103,81 @@ Current checks: 14 TypeScript tests, seven Rust tests, TypeScript typecheck and 
 - [liborigin OriginAnyParser.cpp](https://github.com/SciDAVis/liborigin/blob/master/OriginAnyParser.cpp): legacy field positions, dataset @sheet indexing, column type codes and graph dataset ID fields. This GPL project was consulted as a source of file-structure facts; its implementation was not copied or linked.
 
 Next decisive validation is an Origin-generated inventory (and a small variant matrix) for constant tags, integer/index columns, text result evaluation, folder membership and graph styling. No OPJU writer/save claim should be added from reader success alone.
+
+## Glycolysis project: first actual Windows observation, 2026-12-05
+
+This section concerns a private kinetics fixture of 235,913 bytes with SHA-256 `e0cade3a562409c85e6fa868a79efb00504fc46111d13edf8931c0bcbe1fdde3`. The user opened it in Origin 2024b and ran the embedded-Python collector. The first observation is retained at `validation/origin-reference/20261205_181625_inapp_2dfe5b90/`. Its four output files passed size and SHA-256 checks. The source path, source hash and unmodified session state agreed before and after collection.
+
+Origin enumerated four workbooks, six worksheets, 67 columns and 328 active cell positions, plus seven graphs (including hidden `FitLine` and `Residual`). Enumeration does not establish graph-format restoration or physical rows outside the queried active bounds.
+
+The first collector returned `extracted_with_issues`: all 57 nonempty columns failed the requested 1D VARIANT/TEXT formats, for 114 errors. The channel named `numeric` returned mixed Python values, so its name is not evidence that the return is numeric-only. Matching by workbook name, original worksheet index, column name and row, **all 219 already-decoded Mac numbers matched that channel's float64 bytes**, with zero mismatches. This is a single-channel diagnostic, not the strict comparison pass. In this first run the reader left four repeated cells unresolved in `Book1_D`.
+
+The actual metadata identified 33 recoverable missing labels: 30 long names and three units. Their source is the length-bounded RLE label record following a recognized `ColComment` property envelope. The previous reader incorrectly treated the property block as a Unicode suffix and the RLE literal token as a string length. The reader now checks the complete property/label boundaries and decodes the existing object-RLE grammar; it does not assign XML by proximity. Unknown property markers, malformed lengths, duplicate property markers and empty-length records with retained payload fail closed. `Book3_M@2` stores the dynamic expression `?$OP:A=1`; its displayed `J` is not hardcoded. It and the existing `Book3_C` units remain explicitly unresolved metadata.
+
+After this correction, the strict first-run comparison is still **incomplete / false**: 55 unknown cell values, 50 unevaluated references, two unknown metadata fields, failed reference channels and unverified rows outside active bounds remain. The revised collector uses 2D VARIANT/TEXT observations, adds independent native-column and string observations, and records API diagnostics. It requires another real Windows run before its behavior can be considered verified.
+
+The full local test suite passed 121/121 with zero skips and the explicit kinetics fixture; TypeScript checking and lint also passed. Independent review additionally mutated property lengths and checked malformed-label containment. These checks validate the reader changes and refusal rules; they do not convert the incomplete Windows comparison into a compatibility or reversible-writing claim.
+
+## Kinetics reader and saved results, 2026-12-06
+
+The designated 235,913-byte OPJU is unchanged (SHA-256 `e0cade3a562409c85e6fa868a79efb00504fc46111d13edf8931c0bcbe1fdde3`). Windows remains closed; all new parsing reads this original file. The Windows capture is only an independent comparison input, never a runtime dependency or a source of replacement cell values.
+
+| Current data scope | Result |
+|---|---|
+| Workbooks / sheets / columns / active cells | 4 / 6 / 67 / 328 |
+| Direct numeric values | 248; all 248 match captured binary64 bytes |
+| Literal text / decoded numeric missing cells | 7 (including 4 empty strings) / 8 |
+| Original reference strings | 65, all retained unchanged |
+| Independently recovered saved reference results | 61: 32 numbers + 29 text results; all match Windows observations |
+| Unknown direct data values | 0 |
+| References without a recovered display result | 4; explicitly listed below |
+| Long-name / units / comment fields | 200 match, 1 unresolved, 0 differences out of 201 |
+| Column designations | 67 match out of 67 |
+
+The 248 direct values and 32 numeric saved results cover all 280 numbers in the successful Windows channel. “Match” here remains a **partial observation comparison**, not a complete import acceptance result. The same v1 capture still contains 114 failed VARIANT/TEXT channel requests and does not establish physical storage beyond its active ranges. The strict comparator remains `incomplete`, `passed=false` (446 recorded issues); the separate diagnostic remains `partial_observation_only`, `passed=false`, `numeric_subset_match=true`.
+
+### Implemented decoding
+
+- Scalar tags `64` (zero), `65` (missing), and `1a` (the explicitly stored high two bytes of a binary64 value) now decode their own payloads. Unsupported `2c` remains unknown; no fixture values are substituted. Complete packet boundaries and capacity tails must validate before a frame commits.
+- Type-04 / data-type `0x4121` string indices resolve through their own bounded `_Storage_Cell_Ref_Data_` and `_MSER_STRINGS_PSET` attachment. Canonical ULEB indices, exact UTF-8 boundaries, pool ownership, first row/capacity, reference target UID, truncation and duplicate pools are checked. Empty text is distinct from numeric missing data.
+- Analysis results are read from two separately framed **object-RLE XML trees** in the original OPJU. The named operation gives the actual operation UID, calculation UID and output book/sheet; its result cache carries the matching operation UID. Projected cache leaves must agree with the operation tree. A qualified dataset-owned cell link independently corroborates the calculation UID. No nearby-text or workbook-name-only association is used.
+- Supported dot paths and report row labels read stored values and explicit display/escape translations. Expressions are not executed and no analysis is recomputed. `Book3 / FitLinear1 / M` obtains `J` from its actual saved `EscTransl`, while preserving `?$OP:A=1` and its source range.
+- A cell keeps its original `cell://` value and a separate `storedResult` with full source text, IDs, tree path and both byte ranges. The grid displays these as “原文件保存结果”. `.omac` preserves both; CSV exports the displayed result with a visible explanation. Unsupported values retain explicit markers. Source worksheets remain read-only during verification.
+- The parser now represents all five visible original graph windows with nine verified curve bindings. It supports stored line/scatter/line+symbol types, explicit palette/direct colors, supported symbol shapes, line widths and symbol sizes from complete 519-byte records. Point units convert to 96-dpi display pixels. Different line/symbol colors cannot be collapsed into a claimed recovered single color. Graph5 binds the original J scatter data and the separate original fitted-curve sheet; it displays black squares and a red line.
+
+### Explicit remaining gaps
+
+| Source location | Unresolved item |
+|---|---|
+| `[Book3]FitLinear1!X[2]` | `embedding:FitLine` hidden embedded graph |
+| `[Book3]FitLinear1!Y[2]` | `embedding:Residual` hidden embedded graph |
+| `[Table1]Sheet1!B[4]` | `Parameters.Intercept.Value+Error` combined formatted display |
+| `[Table1]Sheet1!B[5]` | `Parameters.Slope.Value+Error` combined formatted display |
+| `[Book3]Sheet1!C` units | Unsupported control-byte label encoding |
+
+The intercept/slope values and uncertainties are individually available at full precision in the report sheet. Their combined `value ± error` strings require Origin's original formatting rules; the parser does not guess precision or copy the rounded Windows strings. Hidden embedded graphs, original axis titles, annotations, complete line/interior styles, typography, legend layout and page layout are not fully restored. Every recovered graph remains labeled partial, with unresolved style fields retained; application display defaults do not count as original formatting.
+
+### Verification and reproduction
+
+The full JavaScript/TypeScript suite passes **155/155, zero skips** with the explicit private kinetics fixture, including synthetic reports with unrelated IDs, names and numeric values. Tests reject wrong/duplicate owners, changed cache values, truncated XML/RLE, invalid XML characters/entities, damaged pool indices, altered source spans and corrupted `.omac` result evidence. The 61 saved results are additionally compared against the authenticated Windows capture. Production frontend build, TypeScript checking and lint pass. Rust has 17 passing dataset-core tests; TypeScript/Rust inspectors independently agree on counts and ordered numeric-byte hashes for both real fixtures. Rust does not implement the additional TypeScript report/style layer.
+
+| Fixture | Numeric / raw text / unknown | Numeric FNV-1a-64 | Numeric SHA-256 |
+|---|---|---|---|
+| Kinetics | 248 / 72 / 0 | `400290ba96eccbd7` | `778e776257e03ed27f6304f8d93861828a4d01a4eaad575fb990b1ab08e8bf53` |
+| PEBA | 17259 / 160 / 54 | `1c5d94cf9e2901cc` | `d1ebee958cf1d5e64122eaa179a7720dc15e4439392db5cb4c4df7c2f0cb5d15` |
+
+These hashes cover ordinary numeric values only; raw text includes references. They do not prove complete text, style or writer compatibility. Current per-cell evidence is in `validation/exports/glycolysis-data-audit/{mac-manifest.json,comparison.json,numeric-channel-diagnostic.json}` with companion Markdown reports. Reproduce with `scripts/opju-origin-compare.mjs` and `scripts/opju-observation-diagnostic.mjs`, passing `--source`, `--expected-sha256`, `--origin-run` and `--output`; use the designated file and authenticated run above. The strict command intentionally exits 2 while incomplete. Run tests with `ORIGINMAC_GLYCOLYSIS_FIXTURE` set to that file. `scripts/opju-evidence.mjs FILE --rust` checks both dataset cores.
+
+Public file-layout facts were consulted from the [paired-format study](https://raw.githubusercontent.com/pquarterman17/quantized/main/docs/origin_project_format.md) and its [curve field observations](https://raw.githubusercontent.com/pquarterman17/quantized/main/src/quantized/io/origin_project/curve_style_color.py); the implementation was written independently. Origin's [plot IDs](https://docs.originlab.com/labtalk/ref/plot-type-ids/), [symbol options](https://docs.originlab.com/labtalk/ref/options_for_symbols/) and [metadata access guide](https://docs.originlab.com/originc/guide/accessing-metadata/) provide the relevant public semantics. The new report association is established by the original file's independent IDs/trees and the captured observations, not a vendor specification.
+
+No application installation was replaced and no OPJU writer was introduced. `.omac` round trips retain the currently represented source evidence, but the format does not yet contain a complete original-byte archive or all unsupported Origin objects. A complete reversible OPJU ↔ `.omac` implementation therefore remains unverified; the requested final reversible-writing design stays gated on completing data verification. The v2 Windows collector is prepared, but has not been run in Windows.
+
+## 0.6.1 · 2026-12-12 · Inline XPS columns
+
+The previous path required a 24-byte length record after every dataset header. The private CPYUA 4.3268 fixture instead has 35 short headers followed by `00 05`. Both dataset readers accept the older layout only for pre-4.33 CPYUA 4.x Text&Numeric storage with width 10 and a zero or LF separator. They validate the row count against the header, consume the entire capacity including unused tails, and require `CE FA` at the resulting position. The next independently decoded dataset header limits each read. One compressed payload contains an earlier `CE FA` inside the data. Eight columns have extra metadata after the packet.
+
+Tag `2c` holds the high four bytes of a little-endian double. Both constants observed in this fixture also occur in independently decompressed FPC streams. This change updates the earlier PEBA totals to 17,261 numbers, 160 text cells and 52 unresolved positions. The [format study, §3.5](https://raw.githubusercontent.com/pquarterman17/quantized/main/docs/origin_project_format.md) describes the storage classes and [value encoding](https://raw.githubusercontent.com/pquarterman17/quantized/main/src/quantized/io/origin_project/opju_values.py).
+
+The desktop importer pairs 361-byte layer records with 515-byte column and curve records. All 35 dataset ordinals match the workbook, sheet and column identities. The two graphs have 25 bindings, including nine hidden plots identified by the [curve visibility field](https://github.com/SciDAVis/liborigin/blob/master/OriginAnyParser.cpp#L2015-L2017). Supported literal left and bottom axis titles take precedence over bound column labels. Dynamic expressions are not executed. Peak fills, arrows, free text and exact layout remain partial.
+
+Run `npm test` with `ORIGINMAC_XPS_FIXTURE` pointing to the private file and `node --import ./scripts/opju-loader.mjs scripts/opju-evidence.mjs FILE --rust` to compare both readers. The XPS fixture yields 28,034 numbers, two typed empty strings and zero unresolved positions in those columns. The ordered numeric bytes produce FNV-1a-64 `f2dbdc94adddeb56` in both readers. The regression also checks data references, visibility and a serialized `.omac` round trip. These checks do not substitute for an independent, cell-by-cell export from Windows Origin.

@@ -1,5 +1,84 @@
 export type ColumnDesignation = 'X' | 'Y' | 'yEr' | 'xEr' | 'Z' | 'Label' | 'None';
 
+/** Evidence for values the OPJU reader could not decode; rows are zero-based.
+ * This is provenance, never a replacement value or a claim of an empty cell. */
+export interface OpjuUnresolvedRange {
+  startRow: number;
+  rowCount: number;
+  sourceOffset: number;
+  sourceLength: number;
+  rawBytesHex: string;
+  rawBytesTruncated?: boolean;
+  encoding: string;
+  reason: string;
+}
+
+/** Original indexed-string storage locations; values remain strings/references. */
+export interface OpjuIndexedStringSource {
+  extensionOffset: number;
+  extensionEnd: number;
+  poolSourceOffset: number;
+  poolSourceLength: number;
+  poolExpandedLength: number;
+  cells: {
+    rowIndex: number;
+    index: number;
+    indexSourceOffset: number;
+    indexSourceLength: number;
+    poolDecodedOffset: number;
+    poolByteLength: number;
+    referenceTargetUID?: number;
+  }[];
+}
+
+export interface OpjuStoredResult {
+  status: 'stored-result';
+  kind: 'number' | 'text' | 'missing';
+  value: number | string | null;
+  rawText: string;
+  treePath: string;
+  operationUID: number;
+  resultUID: number;
+  reportBook: string;
+  reportSheet: string;
+  operationOffset: number;
+  operationEnd: number;
+  cacheOffset: number;
+  cacheEnd: number;
+  translatedText?: string;
+  displayText?: string;
+}
+
+export interface OpjuColumnSource {
+  rawDatasetName: string;
+  recordOffset: number;
+  dataOffset: number;
+  dataEnd: number;
+  dataTypeCode: number; // Raw header code; not a fully interpreted Origin data type.
+  firstRow: number;
+  lastRow: number;
+  capacity: number;
+  originalColumnIndex?: number; // Zero-based display order from validated column objects.
+  unresolvedRanges: OpjuUnresolvedRange[];
+  pendingReferences: {
+    rowIndex: number;
+    reference: string;
+    kind: 'cell-reference' | 'embedded-object';
+    storedResult?: OpjuStoredResult;
+  }[];
+  unresolvedMetadata?: string[];
+  rawLabelText?: string; // Retained for inspection when a parsed label contains invalid controls.
+  indexedStringStorage?: OpjuIndexedStringSource;
+  resolvedLongName?: {
+    expression: string;
+    value: string;
+    operationUID: number;
+    sourceOffset: number;
+    sourceEnd: number;
+  };
+  warnings: string[];
+}
+
 export interface DataColumn {
   id: string;
   shortName: string; // e.g., "A", "B", "C"
@@ -12,12 +91,20 @@ export interface DataColumn {
   groupIndex?: number; // Supports X1/Y1, X2/Y2 pairs in a single sheet
   values: (number | string | null)[];
   maskedRows: number[]; // Row indices masked out from fitting/stats
+  unresolvedRows?: number[]; // Imported unknowns, distinct from known missing/empty cells.
+  opjuSource?: OpjuColumnSource;
+  originalValues?: (number | string | null)[]; // Input snapshot; normal edits only change values.
+  originalMetadata?: { longName: string; units: string; comments: string; parameters: string[] };
+  metadata?: Record<string, unknown>;
 }
 
 export interface Worksheet {
   id: string;
   name: string;
   columns: DataColumn[];
+  longName?: string;
+  comments?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface Workbook {
@@ -27,6 +114,24 @@ export interface Workbook {
   folderId: string;
   activeSheetId: string;
   sheets: Worksheet[];
+  comments?: string;
+  metadata?: Record<string, unknown>;
+}
+
+/** Exact original bytes, portable with the project. No external path dependencies. */
+export interface ProjectAsset {
+  id: string;
+  name: string;
+  longName: string;
+  folderId: string;
+  fileName: string;
+  mediaType: string;
+  comments: string;
+  encoding: 'base64';
+  data: string;
+  byteLength: number;
+  sha256: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface MatrixBook {
@@ -130,7 +235,8 @@ export interface CurvePlot {
   connectMode: ConnectMode;
   symbolShape: SymbolShape;
   symbolHollow: boolean;
-  symbolSize: number;
+  symbolSize: number; // Symbol radius in canvas pixels.
+  symbolOpacity?: number;
   symbolSkip: number; // Show every Nth symbol (1 = all)
   fillArea: boolean;
   fillOpacity: number;
@@ -140,6 +246,28 @@ export interface CurvePlot {
   errorBarCapWidth: number;
   errorBarLineWidth: number;
   isFittedCurve?: boolean;
+  opjuSource?: OpjuCurveSource;
+}
+
+export interface OpjuCurveSource {
+  offset: number;
+  length: number;
+  plotTypeCode: number;
+  symbolCode: number;
+  lineWidth500: number;
+  symbolSize500: number;
+  fillColorRaw: number;
+  symbolColorRaw: number;
+  lineColorRaw: number;
+  colorControl: number;
+  recovered: {
+    plotType?: 'line' | 'scatter' | 'line_symbol' | 'column' | 'area';
+    color?: string;
+    symbolShape?: SymbolShape;
+    lineWidthPt?: number;
+    symbolSizePt?: number;
+  };
+  unresolvedFields: string[];
 }
 
 export interface LegendConfig {
@@ -218,11 +346,18 @@ export type JournalPresetId =
   | 'elsevier_serif';
 
 export type ColorPaletteId =
-  | 'origin_classic'
   | 'nature_npg'
+  | 'nature_materials'
+  | 'nature_energy'
+  | 'nature_morandi'
+  | 'nature_nordic'
+  | 'lancet_pub'
+  | 'nejm_pub'
+  | 'cell_press'
   | 'science_aaas'
   | 'acs_pub'
   | 'okabe_ito'
+  | 'origin_classic'
   | 'viridis'
   | 'spectral_warm';
 
@@ -249,7 +384,7 @@ export interface ProjectFolder {
   expanded: boolean;
 }
 
-export type WindowKind = 'workbook' | 'graph' | 'matrix' | 'note';
+export type WindowKind = 'workbook' | 'graph' | 'matrix' | 'note' | 'asset';
 
 export interface OpenTabItem {
   id: string;
@@ -279,6 +414,14 @@ export interface OpjuDiagnostics {
 }
 
 export interface OriginProject {
+  format?: 'originmac';
+  schemaVersion?: 1;
+  description?: string;
+  author?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  metadata?: Record<string, unknown>;
+  assets?: ProjectAsset[];
   tabularImportWarnings?: string[];
   id: string;
   name: string;

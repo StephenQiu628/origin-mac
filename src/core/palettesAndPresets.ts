@@ -1,13 +1,37 @@
 import type { ColorPaletteId, GraphPage, JournalPresetId } from '../types/origin';
 
 export const COLOR_PALETTES: Record<ColorPaletteId, { label: string; colors: string[] }> = {
-  origin_classic: {
-    label: 'Origin Classic (经典黑红蓝)',
-    colors: ['#111111', '#E6192E', '#1A56DB', '#0E9F6E', '#9333EA', '#D97706', '#0891B2', '#BE185D'],
-  },
   nature_npg: {
-    label: 'Nature Publishing Group (NPG)',
+    label: 'Nature NPG (经典珊瑚青靛)',
     colors: ['#E64B35', '#4DBBD5', '#00A087', '#3C5488', '#F39B7F', '#8491B4', '#91D1C2', '#DC0000'],
+  },
+  nature_materials: {
+    label: 'Nature Materials (沉稳科研质感)',
+    colors: ['#1F2937', '#C84B31', '#2B5B84', '#2A8C7A', '#7C639F', '#B67B3A', '#4B7B9D', '#8C3B4A'],
+  },
+  nature_energy: {
+    label: 'Nature Energy (青绿暖橙高对比)',
+    colors: ['#0F766E', '#EA580C', '#1D4ED8', '#7E22CE', '#059669', '#CA8A04', '#BE123C', '#334155'],
+  },
+  nature_morandi: {
+    label: 'Nature Morandi (低饱和柔雾系)',
+    colors: ['#5B7B94', '#C97B63', '#6D9886', '#8E7DBE', '#D4A373', '#7A8B99', '#B56576', '#4A6670'],
+  },
+  nature_nordic: {
+    label: 'Nature Physics (极简冷灰蓝)',
+    colors: ['#1E3A5F', '#4A7C9B', '#D95F43', '#3D9970', '#8A6D9B', '#C9973E', '#52606D', '#A4384E'],
+  },
+  lancet_pub: {
+    label: 'The Lancet (柳叶刀经典)',
+    colors: ['#00468B', '#ED0000', '#42B540', '#0099B4', '#925E9F', '#FDAF91', '#AD002A', '#6C757D'],
+  },
+  nejm_pub: {
+    label: 'NEJM (医学顶刊对比)',
+    colors: ['#BC3C29', '#0072B5', '#E18727', '#20854E', '#7876B1', '#6F99AD', '#C99700', '#EE4C97'],
+  },
+  cell_press: {
+    label: 'Cell Press (明快实验区分)',
+    colors: ['#D62728', '#1F77B4', '#2CA02C', '#9467BD', '#FF7F0E', '#17BECF', '#8C564B', '#E377C2'],
   },
   science_aaas: {
     label: 'Science (AAAS)',
@@ -19,7 +43,11 @@ export const COLOR_PALETTES: Record<ColorPaletteId, { label: string; colors: str
   },
   okabe_ito: {
     label: 'Okabe-Ito (色盲友好出版色)',
-    colors: ['#0072B2', '#D55E00', '#009E73', '#CC79A7', '#E69F00', '#56B4E9', '#000000', '#F0E442'],
+    colors: ['#0072B2', '#D55E00', '#009E73', '#CC79A7', '#E69F00', '#56B4E9', '#000000', '#8C564B'],
+  },
+  origin_classic: {
+    label: 'Origin Classic (经典黑红蓝)',
+    colors: ['#111111', '#E6192E', '#1A56DB', '#0E9F6E', '#9333EA', '#D97706', '#0891B2', '#BE185D'],
   },
   viridis: {
     label: 'Viridis (连续渐变谱系)',
@@ -122,6 +150,8 @@ export const JOURNAL_PRESETS: Record<JournalPresetId, JournalPresetSpec> = {
 export function applyJournalPresetToGraph(graph: GraphPage, presetId: JournalPresetId): GraphPage {
   const spec = JOURNAL_PRESETS[presetId];
   const paletteColors = COLOR_PALETTES[spec.palette].colors;
+  const isNature = presetId === 'nature';
+
   return {
     ...graph,
     journalPreset: presetId,
@@ -133,6 +163,7 @@ export function applyJournalPresetToGraph(graph: GraphPage, presetId: JournalPre
       ...layer,
       xAxis: {
         ...layer.xAxis,
+        color: '#111111',
         lineWidth: spec.frameLineWidth,
         tickDir: spec.tickDir,
         showOppositeLine: layer.isInset ? true : spec.showOppositeLine,
@@ -140,17 +171,109 @@ export function applyJournalPresetToGraph(graph: GraphPage, presetId: JournalPre
       },
       yAxis: {
         ...layer.yAxis,
+        color: layer.y2Axis && isNature ? paletteColors[0] : '#111111',
         lineWidth: spec.frameLineWidth,
         tickDir: spec.tickDir,
         showOppositeLine: layer.y2Axis ? true : layer.isInset ? true : spec.showOppositeLine,
-        oppositeTickDir: spec.showOppositeLine ? 'in' : 'none',
+        oppositeTickDir: !layer.y2Axis && spec.showOppositeLine ? 'in' : 'none',
       },
-      curves: layer.curves.map((curve, idx) => ({
-        ...curve,
-        lineWidth: curve.isFittedCurve ? spec.curveLineWidth : spec.curveLineWidth,
-        color: curve.isFittedCurve ? '#E6192E' : paletteColors[idx % paletteColors.length],
-      })),
+      y2Axis: layer.y2Axis
+        ? {
+            ...layer.y2Axis,
+            color: isNature ? paletteColors[3] : '#111111',
+            lineWidth: spec.frameLineWidth,
+            tickDir: spec.tickDir,
+            showOppositeLine: false,
+            oppositeTickDir: 'none',
+          }
+        : undefined,
+      curves: layer.curves.map((curve, idx) => {
+        const isColumn = curve.plotType === 'column';
+        const hasSymbol =
+          curve.plotType === 'scatter' ||
+          curve.plotType === 'line_symbol' ||
+          curve.symbolShape !== 'none';
+        const targetSymbolSize = hasSymbol
+          ? isNature
+            ? 3.6
+            : Math.min(Math.max(curve.symbolSize || 4.5, 3.8), 5.2)
+          : curve.symbolSize;
+        const targetLineWidth = isColumn
+          ? isNature
+            ? 0.85
+            : Math.min(spec.frameLineWidth, 1.2)
+          : isNature
+          ? curve.isFittedCurve
+            ? 1.85
+            : 1.65
+          : spec.curveLineWidth;
+
+        return {
+          ...curve,
+          lineWidth: targetLineWidth,
+          symbolSize: targetSymbolSize,
+          errorBarLineWidth: isNature ? 1.05 : 1.25,
+          errorBarCapWidth: isNature ? 5 : 6,
+          color: curve.isFittedCurve
+            ? isNature
+              ? paletteColors[0]
+              : '#E6192E'
+            : layer.y2Axis && isNature
+            ? curve.useRightY
+              ? paletteColors[3]
+              : paletteColors[0]
+            : paletteColors[idx % paletteColors.length],
+        };
+      }),
+      legend: {
+        ...layer.legend,
+        framed: isNature ? false : layer.legend.framed,
+        shadow: false,
+        backgroundColor: isNature ? 'transparent' : layer.legend.backgroundColor || 'rgba(255,255,255,0.92)',
+        fontSize: isNature ? 10.5 : Math.max(10.5, spec.baseFontSize - 1.5),
+      },
     })),
+  };
+}
+
+/**
+ * Applies a color palette cleanly across all curves of a GraphPage without modifying layout,
+ * plot types, or axis bounds. For Double-Y layers whose left/right axes are color-coded,
+ * updates left/right Y axis colors harmoniously as well.
+ */
+export function applyPaletteToGraph(graph: GraphPage, paletteId: ColorPaletteId): GraphPage {
+  const paletteColors = COLOR_PALETTES[paletteId]?.colors ?? COLOR_PALETTES.nature_npg.colors;
+  return {
+    ...graph,
+    layers: graph.layers.map((layer) => {
+      const hasRightY = Boolean(layer.y2Axis);
+      const leftAccent = paletteColors[0];
+      const rightAccent = paletteColors[3] ?? paletteColors[1] ?? '#3C5488';
+      const yAxisColorMatched = hasRightY && layer.yAxis.color !== '#111111' && layer.yAxis.color !== '#000000';
+      const y2AxisColorMatched =
+        Boolean(layer.y2Axis) && layer.y2Axis!.color !== '#111111' && layer.y2Axis!.color !== '#000000';
+
+      return {
+        ...layer,
+        yAxis: yAxisColorMatched ? { ...layer.yAxis, color: leftAccent } : layer.yAxis,
+        y2Axis: layer.y2Axis
+          ? y2AxisColorMatched
+            ? { ...layer.y2Axis, color: rightAccent }
+            : layer.y2Axis
+          : undefined,
+        curves: layer.curves.map((curve, idx) => ({
+          ...curve,
+          color:
+            hasRightY && (yAxisColorMatched || y2AxisColorMatched)
+              ? curve.useRightY
+                ? rightAccent
+                : leftAccent
+              : curve.isFittedCurve
+              ? paletteColors[0]
+              : paletteColors[idx % paletteColors.length],
+        })),
+      };
+    }),
   };
 }
 

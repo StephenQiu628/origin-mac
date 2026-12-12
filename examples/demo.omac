@@ -1,0 +1,367 @@
+{
+  "format": "originmac",
+  "schemaVersion": 1,
+  "id": "project_877026ec671345fb90981adb6ef63daf",
+  "name": "Python 工程示例",
+  "description": "演示数据，不是实验测量结果",
+  "author": "",
+  "createdAt": "2026-12-05T09:23:54.976Z",
+  "updatedAt": "2026-12-05T09:23:54.981Z",
+  "metadata": {
+    "dataStatus": "synthetic demonstration",
+    "sample": "Demo-001"
+  },
+  "folders": [
+    {
+      "id": "folder_397721ce932b4368a4cdcf816b1a91e4",
+      "name": "Project",
+      "parentId": null,
+      "expanded": true
+    }
+  ],
+  "activeFolderId": "folder_397721ce932b4368a4cdcf816b1a91e4",
+  "workbooks": [
+    {
+      "id": "book_b7da5622483946239c66af2aeda8e258",
+      "name": "Book1",
+      "longName": "反应过程示例",
+      "comments": "原始数值与列信息均随工程保存",
+      "folderId": "folder_397721ce932b4368a4cdcf816b1a91e4",
+      "sheets": [
+        {
+          "id": "sheet_f029aea4c9ff4d4ba172b1ec5e4c0248",
+          "name": "RawData",
+          "longName": "合成演示数据",
+          "comments": "None 是缺失值，不用零代替",
+          "columns": [
+            {
+              "id": "col_e5697ad2a8a74278b0f6ed366ee84ac3",
+              "shortName": "A",
+              "longName": "Time",
+              "units": "min",
+              "comments": "时间",
+              "designation": "X",
+              "parameters": [],
+              "formula": "",
+              "values": [
+                0,
+                10,
+                20,
+                30,
+                40,
+                50
+              ],
+              "maskedRows": [],
+              "metadata": {},
+              "originalValues": [
+                0,
+                10,
+                20,
+                30,
+                40,
+                50
+              ],
+              "originalMetadata": {
+                "longName": "Time",
+                "units": "min",
+                "comments": "时间",
+                "parameters": []
+              }
+            },
+            {
+              "id": "col_1d29fb674e504b7aa169de4866c94912",
+              "shortName": "B",
+              "longName": "Conversion",
+              "units": "%",
+              "comments": "Demo sample",
+              "designation": "Y",
+              "parameters": [
+                "Demo-001",
+                "120 °C"
+              ],
+              "formula": "",
+              "values": [
+                0,
+                18.2,
+                35.6,
+                null,
+                63.7,
+                71.9
+              ],
+              "maskedRows": [],
+              "metadata": {
+                "method": "synthetic"
+              },
+              "originalValues": [
+                0,
+                18.2,
+                35.6,
+                null,
+                63.7,
+                71.9
+              ],
+              "originalMetadata": {
+                "longName": "Conversion",
+                "units": "%",
+                "comments": "Demo sample",
+                "parameters": [
+                  "Demo-001",
+                  "120 °C"
+                ]
+              }
+            },
+            {
+              "id": "col_ffb5a84167664ccbb99d02caa2b47af9",
+              "shortName": "C",
+              "longName": "Error",
+              "units": "%",
+              "comments": "演示误差，无实际统计含义",
+              "designation": "yEr",
+              "parameters": [],
+              "formula": "",
+              "values": [
+                0,
+                1.2,
+                1.5,
+                null,
+                1.8,
+                2.0
+              ],
+              "maskedRows": [],
+              "metadata": {},
+              "originalValues": [
+                0,
+                1.2,
+                1.5,
+                null,
+                1.8,
+                2.0
+              ],
+              "originalMetadata": {
+                "longName": "Error",
+                "units": "%",
+                "comments": "演示误差，无实际统计含义",
+                "parameters": []
+              }
+            },
+            {
+              "id": "col_24e0b564d2fc460f8927d4156765169c",
+              "shortName": "D",
+              "longName": "记录",
+              "units": "",
+              "comments": "",
+              "designation": "Label",
+              "parameters": [],
+              "formula": "",
+              "values": [
+                "开始",
+                "点2",
+                "点3",
+                "缺测",
+                "点5",
+                "结束"
+              ],
+              "maskedRows": [],
+              "metadata": {},
+              "originalValues": [
+                "开始",
+                "点2",
+                "点3",
+                "缺测",
+                "点5",
+                "结束"
+              ],
+              "originalMetadata": {
+                "longName": "记录",
+                "units": "",
+                "comments": "",
+                "parameters": []
+              }
+            }
+          ],
+          "metadata": {
+            "source": "generated by examples/create_project.py"
+          }
+        }
+      ],
+      "activeSheetId": "sheet_f029aea4c9ff4d4ba172b1ec5e4c0248",
+      "metadata": {}
+    }
+  ],
+  "graphs": [
+    {
+      "id": "graph_55c2cf825a14464b949059cb4c4736ce",
+      "name": "Graph1",
+      "longName": "反应过程（演示）",
+      "folderId": "folder_397721ce932b4368a4cdcf816b1a91e4",
+      "journalPreset": "origin_classic",
+      "fontFamily": "sans",
+      "baseFontSize": 13,
+      "widthPx": 720,
+      "heightPx": 540,
+      "dpi": 300,
+      "backgroundColor": "#FFFFFF",
+      "activeLayerId": "layer_0f67d0028a1c4eadb774314b597ec4cd",
+      "layers": [
+        {
+          "id": "layer_0f67d0028a1c4eadb774314b597ec4cd",
+          "name": "Layer1",
+          "bounds": {
+            "left": 15,
+            "top": 12,
+            "width": 70,
+            "height": 72
+          },
+          "xAxis": {
+            "title": "Time (min)",
+            "scale": "linear",
+            "autoRange": false,
+            "min": 0,
+            "max": 55,
+            "minorTicks": 4,
+            "showLine": true,
+            "showOppositeLine": true,
+            "tickDir": "in",
+            "oppositeTickDir": "in",
+            "showLabels": true,
+            "showMajorGrid": false,
+            "showMinorGrid": false,
+            "lineWidth": 1.5,
+            "color": "#111111",
+            "tickFormat": "auto"
+          },
+          "yAxis": {
+            "title": "Conversion (%)",
+            "scale": "linear",
+            "autoRange": false,
+            "min": 0,
+            "max": 85,
+            "minorTicks": 4,
+            "showLine": true,
+            "showOppositeLine": true,
+            "tickDir": "in",
+            "oppositeTickDir": "in",
+            "showLabels": true,
+            "showMajorGrid": false,
+            "showMinorGrid": false,
+            "lineWidth": 1.5,
+            "color": "#111111",
+            "tickFormat": "auto"
+          },
+          "curves": [
+            {
+              "id": "curve_19eff2ff034c4a49a1fd1d9a456f6041",
+              "name": "Demo sample",
+              "workbookId": "book_b7da5622483946239c66af2aeda8e258",
+              "sheetId": "sheet_f029aea4c9ff4d4ba172b1ec5e4c0248",
+              "xColId": "col_e5697ad2a8a74278b0f6ed366ee84ac3",
+              "yColId": "col_1d29fb674e504b7aa169de4866c94912",
+              "plotType": "line_symbol",
+              "visible": true,
+              "color": "#2563EB",
+              "lineStyle": "solid",
+              "lineWidth": 2,
+              "connectMode": "straight",
+              "symbolShape": "circle",
+              "symbolHollow": false,
+              "symbolSize": 5,
+              "symbolSkip": 1,
+              "fillArea": false,
+              "fillOpacity": 0.2,
+              "yOffset": 0,
+              "errorBarCapWidth": 5,
+              "errorBarLineWidth": 1,
+              "useRightY": false,
+              "yErrColId": "col_ffb5a84167664ccbb99d02caa2b47af9"
+            }
+          ],
+          "annotations": [
+            {
+              "id": "annotation_47efbe4ae9304a1380cf8fc22a23f61e",
+              "type": "text",
+              "text": "Synthetic demonstration",
+              "xPct": 5,
+              "yPct": 7,
+              "fontSize": 12
+            }
+          ],
+          "legend": {
+            "visible": true,
+            "xPct": 65,
+            "yPct": 8,
+            "framed": false,
+            "shadow": false,
+            "backgroundColor": "#FFFFFF",
+            "fontSize": 12,
+            "columns": 1
+          }
+        }
+      ]
+    }
+  ],
+  "matrices": [],
+  "notes": [
+    {
+      "id": "note_c5a2295ed3f346ef9102afc7b3d4c690",
+      "name": "Readme",
+      "longName": "Readme",
+      "content": "这是合成演示数据。可修改表格、曲线和附件标题；原始快照保留输入值。",
+      "folderId": "folder_397721ce932b4368a4cdcf816b1a91e4",
+      "createdAt": "2026-12-05T09:23:54.977Z"
+    }
+  ],
+  "assets": [
+    {
+      "id": "asset_49ef3a03b4284f5287a9af81c6a2f91f",
+      "name": "illustration.svg",
+      "longName": "内嵌 SVG 示例",
+      "folderId": "folder_397721ce932b4368a4cdcf816b1a91e4",
+      "fileName": "illustration.svg",
+      "mediaType": "image/svg+xml",
+      "comments": "图片原文件按字节保存，可导出",
+      "encoding": "base64",
+      "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MjAiIGhlaWdodD0iMTYwIj48cmVjdCB3aWR0aD0iNDIwIiBoZWlnaHQ9IjE2MCIgZmlsbD0iI2YwZjdmZiIvPjxwYXRoIGQ9Ik00MCAxMjAgTDEyMCA5MCBMMjEwIDY1IEwzMDAgNDAgTDM4MCAzMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjU2M2ViIiBzdHJva2Utd2lkdGg9IjQiLz48dGV4dCB4PSIzNSIgeT0iMjUiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE2Ij5FbWJlZGRlZCBTVkcgZGVtb25zdHJhdGlvbjwvdGV4dD48L3N2Zz4=",
+      "byteLength": 308,
+      "sha256": "0993f95d33b4b6514ddedb6a0a0323aa68c24bd8a06900463565adb4aa6325b5",
+      "metadata": {}
+    },
+    {
+      "id": "asset_f9025dccd5d04bddb0a42ba7a7b94ad5",
+      "name": "original.csv",
+      "longName": "original.csv",
+      "folderId": "folder_397721ce932b4368a4cdcf816b1a91e4",
+      "fileName": "original.csv",
+      "mediaType": "text/csv",
+      "comments": "演示输入文件；随工程迁移，不依赖原路径",
+      "encoding": "base64",
+      "data": "VGltZS9taW4sQ29udmVyc2lvbi8lLEVycm9yLyUsTm90ZQowLDAsMCzlvIDlp4sKMTAsMTguMiwxLjIs54K5MgoyMCwzNS42LDEuNSzngrkzCjMwLCws57y65rWLCjQwLDYzLjcsMS44LOeCuTUKNTAsNzEuOSwyLjAs57uT5p2fCg==",
+      "byteLength": 130,
+      "sha256": "5680fe9e3703b2feef304b46c8a8ecba4055a9ad73816c14f12df9e1999708b4",
+      "metadata": {}
+    }
+  ],
+  "openTabs": [
+    {
+      "id": "book_b7da5622483946239c66af2aeda8e258",
+      "kind": "workbook"
+    },
+    {
+      "id": "graph_55c2cf825a14464b949059cb4c4736ce",
+      "kind": "graph"
+    },
+    {
+      "id": "asset_49ef3a03b4284f5287a9af81c6a2f91f",
+      "kind": "asset"
+    },
+    {
+      "id": "asset_f9025dccd5d04bddb0a42ba7a7b94ad5",
+      "kind": "asset"
+    },
+    {
+      "id": "note_c5a2295ed3f346ef9102afc7b3d4c690",
+      "kind": "note"
+    }
+  ],
+  "activeWindowId": "book_b7da5622483946239c66af2aeda8e258",
+  "splitSecondaryWindowId": "graph_55c2cf825a14464b949059cb4c4736ce"
+}

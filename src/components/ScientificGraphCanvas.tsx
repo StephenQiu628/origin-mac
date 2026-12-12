@@ -31,8 +31,17 @@ import {
   COLOR_PALETTES,
   JOURNAL_PRESETS,
   applyJournalPresetToGraph,
+  applyPaletteToGraph,
   parseOriginRichText,
 } from '../core/palettesAndPresets';
+import {
+  CURATED_PUBLICATION_PALETTES,
+  DEFAULT_NATURE_STYLE_OPTIONS,
+  NATURE_CHART_PRESETS,
+  applyNaturePresetToGraph,
+  beautifyGraphAsNature,
+  type NatureChartPresetId,
+} from '../core/natureStylePresets';
 import { formatSciNumber } from '../core/mathEngine';
 import { graphPngBlob, saveBlob, serializeGraphSvg } from '../core/exportUtils';
 import { createAxisTransform, generateTicks, splitMappedSegments, visibleAxisIntervals } from '../core/graphGeometry';
@@ -79,7 +88,7 @@ export const SvgRichText: React.FC<{
   onClick?: (e: React.MouseEvent) => void;
   onDoubleClick?: (e: React.MouseEvent) => void;
   style?: React.CSSProperties;
-  dataAxisPart?: 'y2-title' | 'y2-label';
+  dataAxisPart?: 'y-title' | 'y-label' | 'y2-title' | 'y2-label';
 }> = ({
   text,
   richSpans,
@@ -300,24 +309,23 @@ function formatAxisTick(val: number, axis: AxisConfig): string {
   return Number(val.toPrecision(digits)).toString();
 }
 
-function rightAxisDecoration(graph: GraphPage, layer: GraphLayer) {
+function verticalAxisDecoration(graph: GraphPage, layer: GraphLayer, axis: AxisConfig | undefined) {
   const scale = layer.isInset ? 0.78 : 1;
   const tickFontSize = graph.baseFontSize * 0.92 * scale;
   const titleFontSize = graph.baseFontSize * 1.08 * scale;
-  const y2 = layer.y2Axis;
-  const outsideTick = y2 && (y2.tickDir === 'out' || y2.tickDir === 'both') ? (layer.isInset ? 5 : 7) : 0;
+  const outsideTick = axis && (axis.tickDir === 'out' || axis.tickDir === 'both') ? (layer.isInset ? 5 : 7) : 0;
   // Conservative glyph advances work during SSR/export as well as in the native WebView.
   // Reserve the complete label width; shortening labels would hide numerical precision.
-  const labelWidth = y2?.showLabels ? generateTicks(y2).majors.reduce((widest, value) => {
-    const width = parseOriginRichText(formatAxisTick(value, y2)).reduce((total, span) => total +
+  const labelWidth = axis?.showLabels ? generateTicks(axis).majors.reduce((widest, value) => {
+    const width = parseOriginRichText(formatAxisTick(value, axis)).reduce((total, span) => total +
       Array.from(span.text).reduce((sum, char) => sum + (char === '\u200b' ? 0 : char.codePointAt(0)! > 255 ? 1.1 : /[MWmw@%]/.test(char) ? 0.9 : 0.65), 0)
       * tickFontSize * (span.mode === 'sup' || span.mode === 'sub' ? 0.73 : 1), 0);
     return Math.max(widest, width);
   }, 0) : 0;
   const labelOffset = outsideTick + 6;
   const titleOffset = Math.max(layer.isInset ? 32 : 54, labelOffset + labelWidth + titleFontSize + 8);
-  const margin = !y2 ? 0 : y2.title ? titleOffset + titleFontSize * 0.5 + 12
-    : (y2.showLabels ? labelOffset + labelWidth : outsideTick) + 12;
+  const margin = !axis ? 0 : axis.title ? titleOffset + titleFontSize * 0.5 + 12
+    : (axis.showLabels ? labelOffset + labelWidth : outsideTick) + 12;
   return { titleOffset, margin };
 }
 
@@ -397,12 +405,15 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
   };
 
   const getLayerPixelRect = (layer: GraphLayer) => {
-    const x0 = (layer.bounds.left / 100) * graph.widthPx;
+    const requestedLeft = (layer.bounds.left / 100) * graph.widthPx;
     const requestedWidth = (layer.bounds.width / 100) * graph.widthPx;
+    const leftMargin = layer.yAxis.title && !layer.isInset
+      ? verticalAxisDecoration(graph, layer, layer.yAxis).margin : 0;
+    const x0 = Math.max(requestedLeft, Math.min(leftMargin, requestedLeft + requestedWidth * 0.4));
     // The same fitted rectangle drives curves, clipping, annotations and mouse coordinates.
-    const availableWidth = graph.widthPx - x0 - rightAxisDecoration(graph, layer).margin;
+    const availableWidth = graph.widthPx - x0 - verticalAxisDecoration(graph, layer, layer.y2Axis).margin;
     return { x0, y0: (layer.bounds.top / 100) * graph.heightPx,
-      w: layer.y2Axis ? Math.max(1, Math.min(requestedWidth, availableWidth)) : requestedWidth,
+      w: Math.max(1, Math.min(requestedWidth - (x0 - requestedLeft), availableWidth)),
       h: (layer.bounds.height / 100) * graph.heightPx };
   };
 
@@ -873,12 +884,12 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
 
             <div className="toolbar-sep" />
             <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              期刊规范:
+              期刊:
             </span>
             <select
               id="journal-preset-select"
               className="insp-select"
-              style={{ width: 196, height: 25, fontSize: 11 }}
+              style={{ width: 152, height: 25, fontSize: 11 }}
               value={graph.journalPreset}
               onChange={(e) => {
                 const preset = e.target.value as GraphPage['journalPreset'];
@@ -888,6 +899,67 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
               {Object.values(JOURNAL_PRESETS).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              id="nature-preset-apply-select"
+              className="insp-select"
+              style={{ width: 154, height: 25, fontSize: 11 }}
+              defaultValue=""
+              title="对当前图表一键套用 Nature 排版规范（适合 .opju 迁移后的图表快速美化）"
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) return;
+                if (val === '__beautify_npg') {
+                  onUpdateGraph((prev) =>
+                    beautifyGraphAsNature(prev, DEFAULT_NATURE_STYLE_OPTIONS, false)
+                  );
+                } else if (val === '__beautify_keep_colors') {
+                  onUpdateGraph((prev) =>
+                    beautifyGraphAsNature(prev, DEFAULT_NATURE_STYLE_OPTIONS, true)
+                  );
+                } else {
+                  onUpdateGraph((prev) =>
+                    applyNaturePresetToGraph(
+                      prev,
+                      val as NatureChartPresetId,
+                      DEFAULT_NATURE_STYLE_OPTIONS,
+                      false
+                    )
+                  );
+                }
+                e.target.value = '';
+              }}
+            >
+              <option value="">一键 Nature 美化...</option>
+              <option value="__beautify_npg">智能美化（保留原图型 + NPG色）</option>
+              <option value="__beautify_keep_colors">智能美化（保留原图型 + 原色）</option>
+              {NATURE_CHART_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  套用 {p.indexLabel}. {p.title}
+                </option>
+              ))}
+            </select>
+
+            <select
+              id="quick-palette-select"
+              className="insp-select"
+              style={{ width: 146, height: 25, fontSize: 11 }}
+              defaultValue=""
+              title="一键切换当前图表的顶刊配色方案（不改变图型与坐标轴）"
+              onChange={(e) => {
+                const palId = e.target.value as keyof typeof COLOR_PALETTES;
+                if (!palId) return;
+                onUpdateGraph((prev) => applyPaletteToGraph(prev, palId));
+                e.target.value = '';
+              }}
+            >
+              <option value="">切换配色方案...</option>
+              {CURATED_PUBLICATION_PALETTES.map((pid) => (
+                <option key={pid} value={pid}>
+                  {COLOR_PALETTES[pid].label}
                 </option>
               ))}
             </select>
@@ -947,7 +1019,11 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
             className="graph-paper-card"
             style={
               compactPreview
-                ? { width: '100%', maxWidth: 560, aspectRatio: `${graph.widthPx} / ${graph.heightPx}` }
+                ? {
+                    width: '100%',
+                    maxWidth: graph.widthPx,
+                    aspectRatio: `${graph.widthPx} / ${graph.heightPx}`,
+                  }
                 : {
                     width: graph.widthPx * zoomScale,
                     height: graph.heightPx * zoomScale,
@@ -1093,7 +1169,8 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                 const fontScale = layer.isInset ? 0.78 : 1;
                 const tickFontSize = graph.baseFontSize * 0.92 * fontScale;
                 const titleFontSize = graph.baseFontSize * 1.08 * fontScale;
-                const rightTitleX = x0 + w + rightAxisDecoration(graph, layer).titleOffset;
+                const leftTitleX = x0 - verticalAxisDecoration(graph, layer, layer.yAxis).titleOffset;
+                const rightTitleX = x0 + w + verticalAxisDecoration(graph, layer, layer.y2Axis).titleOffset;
                 const majorLen = layer.isInset ? 5 : 7;
                 const minorLen = layer.isInset ? 3 : 4;
 
@@ -1345,7 +1422,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                         const isSelected =
                           selection.kind === 'curve' && selection.curveId === curve.id;
 
-                        // Grouped Column Bar Chart + Error Bars
+                        // Grouped Column Bar Chart & Frequency Histograms + Error Bars
                         if (curve.plotType === 'column') {
                           const groupIdx = Math.max(0, columnCurves.findIndex((c) => c.id === curve.id));
                           const groupTotal = Math.max(1, columnCurves.length);
@@ -1388,7 +1465,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                                       height={bh}
                                       fill={curve.color}
                                       fillOpacity={curve.fillOpacity ?? 0.85}
-                                      stroke="#111111"
+                                      stroke={curve.lineWidth > 0 ? '#111111' : 'none'}
                                       strokeWidth={curve.lineWidth}
                                     />
                                     {renderErrors(pt, centerBarX, '#111111')}
@@ -1467,22 +1544,24 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                             {validPts.map(pt => renderErrors(pt))}
 
                             {/* Geometric Symbols */}
-                            {showSymbols &&
-                              curve.symbolShape !== 'none' &&
-                              validPts.map((pt, idx) => {
-                                const skip = Math.max(1, curve.symbolSkip || 1);
-                                if (idx % skip !== 0) return null;
-                                return renderOriginSymbol(
-                                  curve.symbolShape,
-                                  pt.x,
-                                  pt.y,
-                                  curve.symbolSize,
-                                  curve.color,
-                                  curve.symbolHollow,
-                                  Math.max(1.2, curve.lineWidth * 0.72),
-                                  `sym_${pt.rowIdx}`
-                                );
-                              })}
+                            {showSymbols && curve.symbolShape !== 'none' && (
+                              <g opacity={curve.symbolOpacity}>
+                                {validPts.map((pt, idx) => {
+                                  const skip = Math.max(1, curve.symbolSkip || 1);
+                                  if (idx % skip !== 0) return null;
+                                  return renderOriginSymbol(
+                                    curve.symbolShape,
+                                    pt.x,
+                                    pt.y,
+                                    curve.symbolSize,
+                                    curve.color,
+                                    curve.symbolHollow,
+                                    Math.max(1.2, curve.lineWidth * 0.72),
+                                    `sym_${pt.rowIdx}`
+                                  );
+                                })}
+                              </g>
+                            )}
 
                             {/* Masked Outlier Red Crosses */}
                             {maskedPts.map((mp) => (
@@ -1506,6 +1585,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                         y2={y0 + h}
                         stroke={layer.xAxis.color}
                         strokeWidth={layer.xAxis.lineWidth}
+                        strokeLinecap="square"
                         style={{ cursor: 'pointer' }}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1522,6 +1602,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                         y2={y0}
                         stroke={layer.xAxis.color}
                         strokeWidth={layer.xAxis.lineWidth}
+                        strokeLinecap="square"
                       />
                     )}
                     {/* Left Y Axis */}
@@ -1533,6 +1614,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                         y2={y0 + h}
                         stroke={layer.yAxis.color}
                         strokeWidth={layer.yAxis.lineWidth}
+                        strokeLinecap="square"
                         style={{ cursor: 'pointer' }}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1549,6 +1631,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                         y2={y0 + h}
                         stroke={layer.y2Axis ? layer.y2Axis.color : layer.yAxis.color}
                         strokeWidth={layer.y2Axis ? layer.y2Axis.lineWidth : layer.yAxis.lineWidth}
+                        strokeLinecap="square"
                         style={{ cursor: 'pointer' }}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1701,6 +1784,7 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                           {layer.yAxis.showLabels && (
                             <SvgRichText
                               text={formatAxisTick(tv, layer.yAxis)}
+                              dataAxisPart="y-label"
                               x={xOut - 6}
                               y={py + tickFontSize * 0.34}
                               fontSize={tickFontSize}
@@ -1783,6 +1867,27 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                               }}
                             />}
                           </g>
+                        );
+                      })}
+                    {layer.y2Axis &&
+                      y2Trans &&
+                      y2Ticks &&
+                      y2Ticks.minors.map((tv, idx) => {
+                        const py = y2Trans.forward(tv);
+                        if (py <= y0 || py >= y0 + h) return null;
+                        const y2 = layer.y2Axis!;
+                        const dir = y2.tickDir;
+                        if (dir === 'none') return null;
+                        return (
+                          <line
+                            key={`y2tm_${idx}`}
+                            x1={dir === 'in' || dir === 'both' ? x0 + w - minorLen : x0 + w}
+                            y1={py}
+                            x2={dir === 'out' || dir === 'both' ? x0 + w + minorLen : x0 + w}
+                            y2={py}
+                            stroke={y2.color}
+                            strokeWidth={y2.lineWidth * 0.85}
+                          />
                         );
                       })}
 
@@ -1874,13 +1979,14 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                     {layer.yAxis.title && (
                       <SvgRichText
                         text={layer.yAxis.title}
-                        x={x0 - (layer.isInset ? 32 : 54)}
+                        dataAxisPart="y-title"
+                        x={leftTitleX}
                         y={y0 + h / 2}
                         fontSize={titleFontSize}
                         fontWeight={600}
                         fill={layer.yAxis.color}
                         fontFamily={fontStack}
-                        transform={`rotate(-90, ${x0 - (layer.isInset ? 32 : 54)}, ${y0 + h / 2})`}
+                        transform={`rotate(-90, ${leftTitleX}, ${y0 + h / 2})`}
                         onClick={(e) => {
                           e.stopPropagation();
                           onSelect({ kind: 'axis', layerId: layer.id, axisKey: 'yAxis' });
@@ -1958,13 +2064,19 @@ export const ScientificGraphCanvas: React.FC<Props> = ({
                                 {cv.plotType === 'column' || cv.plotType === 'peak_fill' ? (
                                   <rect
                                     x={sampleX1 + 2}
-                                    y={cy - 5}
+                                    y={cy - 4.5}
                                     width={22}
-                                    height={10}
+                                    height={9}
                                     fill={cv.color}
-                                    fillOpacity={cv.plotType === 'peak_fill' ? 0.35 : 0.85}
-                                    stroke={cv.color}
-                                    strokeWidth={1.2}
+                                    fillOpacity={cv.plotType === 'peak_fill' ? 0.35 : cv.fillOpacity ?? 0.85}
+                                    stroke={
+                                      cv.plotType === 'column'
+                                        ? cv.lineWidth > 0
+                                          ? '#111111'
+                                          : 'none'
+                                        : cv.color
+                                    }
+                                    strokeWidth={cv.plotType === 'column' ? Math.min(cv.lineWidth, 1.0) : 1.1}
                                   />
                                 ) : (
                                   <>

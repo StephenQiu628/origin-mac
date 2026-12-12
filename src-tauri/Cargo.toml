@@ -1,6 +1,6 @@
 [package]
 name = "origin-mac"
-version = "0.2.1"
+version = "0.6.1"
 description = "OriginMac — Native macOS Scientific Graphing & Data Analysis"
 authors = ["OriginMac Contributors"]
 edition = "2021"

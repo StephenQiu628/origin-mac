@@ -1,4 +1,11 @@
 import type { DataColumn, FitTableRow, Worksheet } from '../types/origin';
+import {
+  evaluateMathAst,
+  parseMathExpression,
+  validateMathAstCalls,
+  type ExprNode,
+} from './safeExpression';
+
 
 export type BuiltinFitModelId =
   | 'Linear'
@@ -30,50 +37,56 @@ export interface FitModelSpec {
   guessInitial: (xs: number[], ys: number[]) => number[];
 }
 
-function safeEvalCustom(x: number, p: number[], expr: string): number {
+const customExprAstCache = new Map<string, ExprNode | null>();
+
+function getCompiledCustomExpr(expr: string): ExprNode | null {
+  const key = expr.trim();
+  if (!key) return null;
+  if (customExprAstCache.has(key)) {
+    return customExprAstCache.get(key) ?? null;
+  }
   try {
-    // The custom formula API exposes a, b, c, d and the listed Math functions.
-    const [a = 1, b = 1, c = 0, d = 1] = p;
-    const fn = new Function(
-      'x',
-      'a',
-      'b',
-      'c',
-      'd',
-      'sin',
-      'cos',
-      'tan',
-      'exp',
-      'ln',
-      'log10',
-      'sqrt',
-      'abs',
-      'pow',
-      'PI',
-      `"use strict"; return (${expr.replace(/\^/g, '**')});`
-    );
-    const val = Number(
-      fn(
-        x,
-        a,
-        b,
-        c,
-        d,
-        Math.sin,
-        Math.cos,
-        Math.tan,
-        Math.exp,
-        Math.log,
-        Math.log10,
-        Math.sqrt,
-        Math.abs,
-        Math.pow,
-        Math.PI
-      )
-    );
-    return Number.isFinite(val) ? val : NaN;
+    const ast = parseMathExpression(key);
+    validateMathAstCalls(ast);
+    if (customExprAstCache.size > 64) {
+      customExprAstCache.clear();
+    }
+    customExprAstCache.set(key, ast);
+    return ast;
   } catch {
-    return NaN;
+    customExprAstCache.set(key, null);
+    return null;
+  }
+}
+
+export function safeEvalCustom(x: number, p: number[], expr: string): number {
+  const ast = getCompiledCustomExpr(expr);
+  if (!ast) return Number.NaN;
+  try {
+    const [a = 1, b = 1, c = 0, d = 1] = p;
+    const vars: Record<string, number> = {
+      x,
+      a,
+      b,
+      c,
+      d,
+      p1: a,
+      p2: b,
+      p3: c,
+      p4: d,
+      y0: a,
+      A1: b,
+      t1: c,
+      xc: b,
+      w: c,
+    };
+    const val = evaluateMathAst(ast, {
+      resolveVar: (name) =>
+        Object.prototype.hasOwnProperty.call(vars, name) ? vars[name] : Number.NaN,
+    });
+    return Number.isFinite(val) ? val : Number.NaN;
+  } catch {
+    return Number.NaN;
   }
 }
 
@@ -911,10 +924,36 @@ export function computeColumnDescriptiveStats(col: DataColumn): ColumnStatsSumma
   };
 }
 
+function cellValueToFiniteOrNaN(v: number | string | null | undefined): number {
+  if (v === null || v === undefined) return Number.NaN;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : Number.NaN;
+  return Number.NaN;
+}
+
+interface ColumnAggregateStats {
+  max: number;
+  min: number;
+  mean: number;
+  sum: number;
+  std: number;
+  count: number;
+}
+
+function resolveColArgKey(arg: ExprNode | undefined): string | null {
+  if (!arg) return null;
+  if (arg.type === 'ident') return arg.name.toUpperCase();
+  if (arg.type === 'string') return arg.value.trim().toUpperCase();
+  if (arg.type === 'number' && Number.isInteger(arg.value) && arg.value >= 1) {
+    return `#${arg.value}`;
+  }
+  return null;
+}
+
 /**
- * Origin-style F(x) column formula evaluator:
- * Supports col(A), col(B), max(col(B)), min(col(B)), mean(col(B)), i (1-based row index),
- * and math functions sin, cos, exp, ln, log10, sqrt, abs.
+ * Safe Origin-style F(x)= column formula evaluator (no `new Function` / `eval`).
+ * - Preserves missing values (`null` / `""` -> `NaN` -> `null`, never coerced to `0`).
+ * - Supports `col(A)`, `col("B")`, `col(1)`, `max(col(B))`, `min(col(B))`, `mean(col(B))`,
+ *   `sum(col(B))`, `std(col(B))`, `count(col(B))`, `i` (1-based row index), and standard math functions.
  */
 export function evaluateWorksheetColumnFormula(
   sheet: Worksheet,
@@ -923,76 +962,111 @@ export function evaluateWorksheetColumnFormula(
   const trimmed = formula.trim();
   if (!trimmed) return [];
 
+  const WORKSHEET_FORMULA_FUNCS = new Set(['col', 'max', 'min', 'mean', 'sum', 'std', 'count']);
+  let ast: ExprNode;
+  try {
+    ast = parseMathExpression(trimmed);
+    validateMathAstCalls(ast, WORKSHEET_FORMULA_FUNCS);
+  } catch {
+    return [];
+  }
+
   const rowCount = Math.max(0, ...sheet.columns.map((c) => c.values.length));
   const colMap = new Map<string, number[]>();
-  const colStats = new Map<string, { max: number; min: number; mean: number; sum: number }>();
+  const colStats = new Map<string, ColumnAggregateStats>();
 
-  for (const c of sheet.columns) {
-    const arr = Array.from({ length: rowCount }, (_, idx) => {
-      const v = c.values[idx];
-      return typeof v === 'number' && Number.isFinite(v) ? v : NaN;
-    });
+  sheet.columns.forEach((c, colIdx) => {
+    const arr = Array.from({ length: rowCount }, (_, idx) => cellValueToFiniteOrNaN(c.values[idx]));
     const finite = arr.filter((v) => Number.isFinite(v));
-    const sum = finite.reduce((s, v) => s + v, 0);
-    const key = c.shortName.toUpperCase();
-    colMap.set(key, arr);
-    colStats.set(key, {
-      max: finite.length ? Math.max(...finite) : NaN,
-      min: finite.length ? Math.min(...finite) : NaN,
-      mean: finite.length ? sum / finite.length : NaN,
-      sum,
-    });
-  }
+    const count = finite.length;
+    const sum = count > 0 ? finite.reduce((s, v) => s + v, 0) : Number.NaN;
+    const mean = count > 0 ? sum / count : Number.NaN;
+    const std =
+      count > 1
+        ? Math.sqrt(finite.reduce((s, v) => s + (v - mean) ** 2, 0) / (count - 1))
+        : count === 1
+        ? 0
+        : Number.NaN;
 
-  // Pre-substitute aggregate expressions max(col(B)), min(col(B)), mean(col(B)), sum(col(B))
-  for (const match of trimmed.matchAll(/\bcol\(\s*([A-Za-z0-9_]+)\s*\)/gi)) {
-    if (!colMap.has(match[1].toUpperCase())) throw new Error(`公式引用的列不存在：${match[1]}`);
-  }
-  const preExpr = trimmed
-    .replace(/\b(max|min|mean|sum)\s*\(\s*col\(\s*([A-Za-z0-9_]+)\s*\)\s*\)/gi, (_, agg, colName) => {
-      const st = colStats.get(String(colName).toUpperCase());
-      if (!st) throw new Error(`公式引用的列不存在：${colName}`);
-      return `(${String(st[String(agg).toLowerCase() as 'max' | 'min' | 'mean' | 'sum'])})`;
-    })
-    .replace(/\^/g, '**');
+    const stats: ColumnAggregateStats = {
+      max: count > 0 ? finite.reduce((a, v) => Math.max(a, v), -Infinity) : Number.NaN,
+      min: count > 0 ? finite.reduce((a, v) => Math.min(a, v), Infinity) : Number.NaN,
+      mean,
+      sum,
+      std,
+      count,
+    };
+
+    const shortKey = c.shortName.toUpperCase();
+    const indexKey = `#${colIdx + 1}`;
+    colMap.set(shortKey, arr);
+    colMap.set(indexKey, arr);
+    colStats.set(shortKey, stats);
+    colStats.set(indexKey, stats);
+  });
+
+  const validateColumns = (node: ExprNode): void => {
+    if (node.type === 'call') {
+      if (node.callee.toLowerCase() === 'col') {
+        const key = resolveColArgKey(node.args[0]);
+        if (node.args.length !== 1 || !key || !colMap.has(key)) throw new Error(`公式引用的列不存在：${key ?? '?'}`);
+      } else node.args.forEach(validateColumns);
+    } else if (node.type === 'binary') { validateColumns(node.left); validateColumns(node.right); }
+    else if (node.type === 'unary') validateColumns(node.arg);
+    else if (node.type === 'ternary') { validateColumns(node.cond); validateColumns(node.whenTrue); validateColumns(node.whenFalse); }
+  };
+  validateColumns(ast);
+
+  const AGG_NAMES = new Set(['max', 'min', 'mean', 'sum', 'std', 'count']);
 
   return Array.from({ length: rowCount }, (_, rowIdx) => {
     try {
-      const rowExpr = preExpr.replace(/col\(\s*([A-Za-z0-9_]+)\s*\)/gi, (_, colName) => {
-        const arr = colMap.get(String(colName).toUpperCase());
-        const v = arr ? arr[rowIdx] : NaN;
-        return Number.isFinite(v) ? `(${String(v)})` : '(NaN)';
+      const val = evaluateMathAst(ast, {
+        resolveVar: (name) => {
+          if (name === 'i' || name === 'I') return rowIdx + 1;
+          return Number.NaN;
+        },
+        resolveCall: (callee, args) => {
+          const lower = callee.toLowerCase();
+          if (lower === 'col' && args.length === 1) {
+            const key = resolveColArgKey(args[0]);
+            if (!key) return Number.NaN;
+            const arr = colMap.get(key);
+            return arr ? arr[rowIdx] : Number.NaN;
+          }
+          if (
+            AGG_NAMES.has(lower) &&
+            args.length === 1 &&
+            args[0].type === 'call' &&
+            args[0].callee.toLowerCase() === 'col' &&
+            args[0].args.length === 1
+          ) {
+            const key = resolveColArgKey(args[0].args[0]);
+            if (!key) return Number.NaN;
+            const st = colStats.get(key);
+            if (!st) return lower === 'count' ? 0 : Number.NaN;
+            return st[lower as keyof ColumnAggregateStats];
+          }
+          return undefined;
+        },
       });
-      const fn = new Function(
-        'i',
-        'sin',
-        'cos',
-        'tan',
-        'exp',
-        'ln',
-        'log10',
-        'sqrt',
-        'abs',
-        'PI',
-        `"use strict"; return (${rowExpr});`
-      );
-      const val = Number(
-        fn(
-          rowIdx + 1,
-          Math.sin,
-          Math.cos,
-          Math.tan,
-          Math.exp,
-          Math.log,
-          Math.log10,
-          Math.sqrt,
-          Math.abs,
-          Math.PI
-        )
-      );
       return Number.isFinite(val) ? val : null;
     } catch {
       return null;
     }
   });
+}
+
+/** Compatibility entry point using the validated, gap-aware worksheet operation. */
+export function computeAlignedSignalSeries(
+  x: DataColumn | undefined, y: DataColumn,
+  op: 'smooth' | 'normalize' | 'diff' | 'integrate',
+  options: { sgWindow?: number; normMethod?: NormalizeMethod } = {}
+): { values: (number | null)[]; suffix: string } | null {
+  if (!x || x.id === y.id) throw new Error('需要明确的 X 列，不能用行号代替缺失 X。');
+  const result = processWorksheetSignal({ id: 'signal', name: 'signal', columns: [
+    { ...x, designation: 'X', groupIndex: undefined }, { ...y, groupIndex: undefined },
+  ] }, y.id, op, options);
+  const suffix = op === 'smooth' ? `SG(${options.sgWindow ?? 9})` : op === 'normalize' ? 'Norm' : op === 'diff' ? 'dY/dX' : 'Integ';
+  return { values: result.values, suffix };
 }

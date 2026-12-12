@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type {
   AxisScaleType,
+  ColorPaletteId,
   GraphPage,
   JournalPresetId,
   MatrixBook,
@@ -22,7 +23,9 @@ import {
   COLOR_PALETTES,
   JOURNAL_PRESETS,
   applyJournalPresetToGraph,
+  applyPaletteToGraph,
 } from '../core/palettesAndPresets';
+import { CURATED_PUBLICATION_PALETTES } from '../core/natureStylePresets';
 import { ScientificGraphCanvas } from './ScientificGraphCanvas';
 import { categoryLabels, collectCurvePoints, rescalePlotLayer } from '../core/plotData';
 
@@ -91,7 +94,9 @@ export const PlotPreviewModal: React.FC<Props> = ({
   const [rightYIds, setRightYIds] = useState<string[]>([]);
   const [rightYScale, setRightYScale] = useState<AxisScaleType>('linear');
   const [plotType, setPlotType] = useState<PlotType>(initialPlotType);
-  const [journalPreset, setJournalPreset] = useState<JournalPresetId>('origin_classic');
+  const [histogramMode, setHistogramMode] = useState<boolean>(false);
+  const [journalPreset, setJournalPreset] = useState<JournalPresetId>('nature');
+  const [colorPalette, setColorPalette] = useState<ColorPaletteId>('nature_npg');
   const [xScale, setXScale] = useState<AxisScaleType>('linear');
   const [yScale, setYScale] = useState<AxisScaleType>('linear');
   const [xReversed, setXReversed] = useState<boolean>(false);
@@ -149,7 +154,7 @@ export const PlotPreviewModal: React.FC<Props> = ({
     const yMinRaw = rawPoints.reduce((a, p) => Math.min(a, p.y), Infinity);
     const yMaxRaw = rawPoints.reduce((a, p) => Math.max(a, p.y), -Infinity);
     const ySpan = yMaxRaw - yMinRaw || Math.abs(yMinRaw) || 1;
-    const palette = COLOR_PALETTES[JOURNAL_PRESETS[journalPreset].palette].colors;
+    const palette = COLOR_PALETTES[colorPalette].colors;
 
     const baseGraph: GraphPage = {
       id: previewId,
@@ -232,19 +237,20 @@ export const PlotPreviewModal: React.FC<Props> = ({
             symbolSize: 4.5,
             symbolSkip: 1,
             fillArea: plotType === 'area' || plotType === 'column',
-            fillOpacity: plotType === 'column' ? 0.85 : 0.2,
+            fillOpacity: plotType === 'column' ? (histogramMode ? 0.78 : 0.88) : 0.2,
+            barWidthPct: plotType === 'column' ? (histogramMode ? 90 : 66) : undefined,
             yOffset: plotType === 'stacked_offset' ? idx * ySpan * 0.65 : 0,
-            errorBarCapWidth: 6,
-            errorBarLineWidth: 1.2,
+            errorBarCapWidth: 5,
+            errorBarLineWidth: 1.05,
           })),
           legend: {
             visible: true,
             xPct: 58,
             yPct: 5,
-            framed: true,
+            framed: journalPreset !== 'nature',
             shadow: false,
-            backgroundColor: 'rgba(255,255,255,0.92)',
-            fontSize: 11.5,
+            backgroundColor: journalPreset === 'nature' ? 'transparent' : 'rgba(255,255,255,0.92)',
+            fontSize: journalPreset === 'nature' ? 10.5 : 11.5,
             columns: 1,
           },
           annotations: [],
@@ -259,7 +265,7 @@ export const PlotPreviewModal: React.FC<Props> = ({
       curve.useRightY ? rightYScale : yScale).some(point => !point.masked));
     if (!hasPairs) return null;
     baseGraph.layers = [rescalePlotLayer(layer, [activeWb])];
-    return applyJournalPresetToGraph(baseGraph, journalPreset);
+    return applyPaletteToGraph(applyJournalPresetToGraph(baseGraph, journalPreset), colorPalette);
   }, [
     previewId,
     activeWb,
@@ -271,7 +277,9 @@ export const PlotPreviewModal: React.FC<Props> = ({
     rightYIds,
     rightYScale,
     plotType,
+    histogramMode,
     journalPreset,
+    colorPalette,
     xScale,
     yScale,
     xReversed,
@@ -323,18 +331,31 @@ export const PlotPreviewModal: React.FC<Props> = ({
               <div className="plot-type-card-grid">
                 {PLOT_TYPE_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
-                  const active = plotType === opt.id;
+                  const active = plotType === opt.id && !(opt.id === 'column' && histogramMode);
                   return (
                     <button
                       key={opt.id}
                       className={`plot-type-card ${active ? 'active' : ''}`}
-                      onClick={() => setPlotType(opt.id)}
+                      onClick={() => {
+                        setPlotType(opt.id);
+                        setHistogramMode(false);
+                      }}
                     >
                       <Icon size={15} />
                       <span>{opt.label}</span>
                     </button>
                   );
                 })}
+                <button
+                  className={`plot-type-card ${plotType === 'column' && histogramMode ? 'active' : ''}`}
+                  onClick={() => {
+                    setPlotType('column');
+                    setHistogramMode(true);
+                  }}
+                >
+                  <BarChart3 size={15} />
+                  <span>分布直方图</span>
+                </button>
               </div>
             </div>
 
@@ -451,7 +472,11 @@ export const PlotPreviewModal: React.FC<Props> = ({
                 <select
                   className="insp-select"
                   value={journalPreset}
-                  onChange={(e) => setJournalPreset(e.target.value as JournalPresetId)}
+                  onChange={(e) => {
+                    const nextPreset = e.target.value as JournalPresetId;
+                    setJournalPreset(nextPreset);
+                    setColorPalette(JOURNAL_PRESETS[nextPreset].palette);
+                  }}
                 >
                   {Object.values(JOURNAL_PRESETS).map((p) => (
                     <option key={p.id} value={p.id}>
@@ -459,6 +484,37 @@ export const PlotPreviewModal: React.FC<Props> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="insp-row">
+                <span className="insp-label">配色方案</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <select
+                    className="insp-select"
+                    value={colorPalette}
+                    onChange={(e) => setColorPalette(e.target.value as ColorPaletteId)}
+                  >
+                    {CURATED_PUBLICATION_PALETTES.map((pid) => (
+                      <option key={pid} value={pid}>
+                        {COLOR_PALETTES[pid].label}
+                      </option>
+                    ))}
+                  </select>
+                  <div style={{ display: 'flex', gap: 3, marginTop: 5 }}>
+                    {(COLOR_PALETTES[colorPalette]?.colors ?? []).slice(0, 8).map((hex) => (
+                      <span
+                        key={hex}
+                        title={hex}
+                        style={{
+                          flex: 1,
+                          height: 7,
+                          borderRadius: 2,
+                          background: hex,
+                          border: '1px solid rgba(15,23,42,0.1)',
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
               </div>
               <div className="insp-row">
                 <span className="insp-label">X / Y 尺度</span>

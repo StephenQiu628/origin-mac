@@ -1,0 +1,1152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:originmac:project:1",
+  "title": "OriginMac project v1",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "activeFolderId",
+    "activeWindowId",
+    "folders",
+    "workbooks",
+    "graphs",
+    "matrices",
+    "notes",
+    "openTabs",
+    "splitSecondaryWindowId"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "activeFolderId": {
+      "type": "string"
+    },
+    "activeWindowId": {
+      "type": "string"
+    },
+    "folders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "parentId",
+          "expanded"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expanded": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "workbooks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/workbook"
+      }
+    },
+    "graphs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/graph"
+      }
+    },
+    "matrices": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/matrix"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/note"
+      }
+    },
+    "openTabs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "workbook",
+              "graph",
+              "matrix",
+              "note",
+              "asset"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "splitSecondaryWindowId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "format": {
+      "enum": [
+        "originmac"
+      ]
+    },
+    "schemaVersion": {
+      "enum": [
+        1
+      ]
+    },
+    "sourceFileName": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "updatedAt": {
+      "type": "string"
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/asset"
+      }
+    },
+    "metadata": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "axis": {
+      "type": "object",
+      "required": [
+        "title",
+        "color",
+        "scale",
+        "min",
+        "max",
+        "autoRange",
+        "showLine",
+        "showOppositeLine",
+        "showLabels",
+        "showMajorGrid",
+        "showMinorGrid",
+        "minorTicks",
+        "lineWidth",
+        "tickDir",
+        "oppositeTickDir",
+        "tickFormat"
+      ],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        },
+        "scale": {
+          "enum": [
+            "linear",
+            "log10",
+            "ln"
+          ]
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "autoRange": {
+          "type": "boolean"
+        },
+        "showLine": {
+          "type": "boolean"
+        },
+        "showOppositeLine": {
+          "type": "boolean"
+        },
+        "showLabels": {
+          "type": "boolean"
+        },
+        "showMajorGrid": {
+          "type": "boolean"
+        },
+        "showMinorGrid": {
+          "type": "boolean"
+        },
+        "minorTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "lineWidth": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tickDir": {
+          "enum": [
+            "in",
+            "out",
+            "both",
+            "none"
+          ]
+        },
+        "oppositeTickDir": {
+          "enum": [
+            "in",
+            "out",
+            "both",
+            "none"
+          ]
+        },
+        "tickFormat": {
+          "enum": [
+            "auto",
+            "scientific_sup",
+            "fixed_1",
+            "fixed_2",
+            "eng"
+          ]
+        },
+        "majorStep": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "reversed": {
+          "type": "boolean"
+        },
+        "axisBreak": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "from",
+            "to",
+            "positionPct"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "from": {
+              "type": "number"
+            },
+            "to": {
+              "type": "number"
+            },
+            "positionPct": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "curve": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "workbookId",
+        "sheetId",
+        "xColId",
+        "yColId",
+        "color",
+        "plotType",
+        "lineStyle",
+        "connectMode",
+        "symbolShape",
+        "visible",
+        "symbolHollow",
+        "fillArea",
+        "lineWidth",
+        "symbolSize",
+        "errorBarCapWidth",
+        "errorBarLineWidth",
+        "symbolSkip",
+        "yOffset",
+        "fillOpacity"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "workbookId": {
+          "type": "string"
+        },
+        "sheetId": {
+          "type": "string"
+        },
+        "xColId": {
+          "type": "string"
+        },
+        "yColId": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        },
+        "plotType": {
+          "enum": [
+            "line",
+            "scatter",
+            "line_symbol",
+            "column",
+            "area",
+            "stacked_offset",
+            "peak_fill"
+          ]
+        },
+        "lineStyle": {
+          "enum": [
+            "solid",
+            "dash",
+            "dot",
+            "dashdot"
+          ]
+        },
+        "connectMode": {
+          "enum": [
+            "straight",
+            "smooth",
+            "step"
+          ]
+        },
+        "symbolShape": {
+          "enum": [
+            "none",
+            "square",
+            "circle",
+            "triangle_up",
+            "triangle_down",
+            "diamond",
+            "star",
+            "cross"
+          ]
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "symbolHollow": {
+          "type": "boolean"
+        },
+        "fillArea": {
+          "type": "boolean"
+        },
+        "lineWidth": {
+          "type": "number",
+          "minimum": 0
+        },
+        "symbolSize": {
+          "type": "number",
+          "minimum": 0
+        },
+        "errorBarCapWidth": {
+          "type": "number",
+          "minimum": 0
+        },
+        "errorBarLineWidth": {
+          "type": "number",
+          "minimum": 0
+        },
+        "symbolSkip": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "yOffset": {
+          "type": "number"
+        },
+        "fillOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "xErrColId": {
+          "type": "string"
+        },
+        "yErrColId": {
+          "type": "string"
+        },
+        "useRightY": {
+          "type": "boolean"
+        },
+        "isFittedCurve": {
+          "type": "boolean"
+        },
+        "fillBaselineY": {
+          "type": "number"
+        },
+        "barWidthPct": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "annotation": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "xPct",
+        "yPct"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "arrow",
+            "refline",
+            "fit_table",
+            "significance"
+          ]
+        },
+        "xPct": {
+          "type": "number"
+        },
+        "yPct": {
+          "type": "number"
+        },
+        "x2Pct": {
+          "type": "number"
+        },
+        "y2Pct": {
+          "type": "number"
+        },
+        "dataX": {
+          "type": "number"
+        },
+        "dataY": {
+          "type": "number"
+        },
+        "dataX2": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        },
+        "fitTableTitle": {
+          "type": "string"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "fontSize": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "refAxis": {
+          "enum": [
+            "vertical",
+            "horizontal"
+          ]
+        },
+        "lineStyle": {
+          "enum": [
+            "solid",
+            "dash",
+            "dot",
+            "dashdot"
+          ]
+        },
+        "fitTableRows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "value"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "layer": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "bounds",
+        "xAxis",
+        "yAxis",
+        "curves",
+        "annotations",
+        "legend"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "bounds": {
+          "type": "object",
+          "required": [
+            "left",
+            "top",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "left": {
+              "type": "number"
+            },
+            "top": {
+              "type": "number"
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": true
+        },
+        "xAxis": {
+          "$ref": "#/$defs/axis"
+        },
+        "yAxis": {
+          "$ref": "#/$defs/axis"
+        },
+        "curves": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/curve"
+          }
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/annotation"
+          }
+        },
+        "legend": {
+          "type": "object",
+          "required": [
+            "visible",
+            "framed",
+            "shadow",
+            "xPct",
+            "yPct",
+            "backgroundColor",
+            "fontSize",
+            "columns"
+          ],
+          "properties": {
+            "visible": {
+              "type": "boolean"
+            },
+            "framed": {
+              "type": "boolean"
+            },
+            "shadow": {
+              "type": "boolean"
+            },
+            "xPct": {
+              "type": "number"
+            },
+            "yPct": {
+              "type": "number"
+            },
+            "backgroundColor": {
+              "type": "string"
+            },
+            "fontSize": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": true
+        },
+        "y2Axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "isInset": {
+          "type": "boolean"
+        },
+        "matrixSourceId": {
+          "type": "string"
+        },
+        "backgroundColor": {
+          "type": "string"
+        },
+        "showContourLines": {
+          "type": "boolean"
+        },
+        "contourLevels": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "zoomSourceRect": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "xMin",
+            "xMax",
+            "yMin",
+            "yMax"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "xMin": {
+              "type": "number"
+            },
+            "xMax": {
+              "type": "number"
+            },
+            "yMin": {
+              "type": "number"
+            },
+            "yMax": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "column": {
+      "type": "object",
+      "required": [
+        "id",
+        "shortName",
+        "longName",
+        "units",
+        "comments",
+        "formula",
+        "designation",
+        "parameters",
+        "values",
+        "maskedRows"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "shortName": {
+          "type": "string"
+        },
+        "longName": {
+          "type": "string"
+        },
+        "units": {
+          "type": "string"
+        },
+        "comments": {
+          "type": "string"
+        },
+        "formula": {
+          "type": "string"
+        },
+        "designation": {
+          "enum": [
+            "X",
+            "Y",
+            "yEr",
+            "xEr",
+            "Z",
+            "Label",
+            "None"
+          ]
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ]
+          }
+        },
+        "maskedRows": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "originalValues": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ]
+          }
+        },
+        "groupIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "metadata": {
+          "type": "object"
+        },
+        "originalMetadata": {
+          "type": "object",
+          "required": [
+            "longName",
+            "units",
+            "comments",
+            "parameters"
+          ],
+          "properties": {
+            "longName": {
+              "type": "string"
+            },
+            "units": {
+              "type": "string"
+            },
+            "comments": {
+              "type": "string"
+            },
+            "parameters": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "sheet": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "columns"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "longName": {
+          "type": "string"
+        },
+        "comments": {
+          "type": "string"
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "workbook": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "longName",
+        "folderId",
+        "activeSheetId",
+        "sheets"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "longName": {
+          "type": "string"
+        },
+        "folderId": {
+          "type": "string"
+        },
+        "activeSheetId": {
+          "type": "string"
+        },
+        "sheets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sheet"
+          }
+        },
+        "comments": {
+          "type": "string"
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "graph": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "longName",
+        "folderId",
+        "journalPreset",
+        "fontFamily",
+        "baseFontSize",
+        "widthPx",
+        "heightPx",
+        "dpi",
+        "backgroundColor",
+        "activeLayerId",
+        "layers"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "longName": {
+          "type": "string"
+        },
+        "folderId": {
+          "type": "string"
+        },
+        "journalPreset": {
+          "enum": [
+            "origin_classic",
+            "nature",
+            "acs",
+            "science",
+            "elsevier_serif"
+          ]
+        },
+        "fontFamily": {
+          "enum": [
+            "sans",
+            "serif"
+          ]
+        },
+        "baseFontSize": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "widthPx": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "heightPx": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "dpi": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "backgroundColor": {
+          "type": "string"
+        },
+        "activeLayerId": {
+          "type": "string"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/layer"
+          },
+          "minItems": 1
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "matrix": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "longName",
+        "folderId",
+        "xMin",
+        "xMax",
+        "yMin",
+        "yMax",
+        "xTitle",
+        "yTitle",
+        "zTitle",
+        "xScale",
+        "yScale",
+        "rows",
+        "cols",
+        "values",
+        "palette"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "longName": {
+          "type": "string"
+        },
+        "folderId": {
+          "type": "string"
+        },
+        "xMin": {
+          "type": "number"
+        },
+        "xMax": {
+          "type": "number"
+        },
+        "yMin": {
+          "type": "number"
+        },
+        "yMax": {
+          "type": "number"
+        },
+        "xTitle": {
+          "type": "string"
+        },
+        "yTitle": {
+          "type": "string"
+        },
+        "zTitle": {
+          "type": "string"
+        },
+        "xScale": {
+          "enum": [
+            "linear",
+            "log10"
+          ]
+        },
+        "yScale": {
+          "enum": [
+            "linear",
+            "log10"
+          ]
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cols": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "palette": {
+          "enum": [
+            "origin_classic",
+            "nature_npg",
+            "nature_materials",
+            "nature_energy",
+            "nature_morandi",
+            "nature_nordic",
+            "lancet_pub",
+            "nejm_pub",
+            "cell_press",
+            "science_aaas",
+            "acs_pub",
+            "okabe_ito",
+            "viridis",
+            "spectral_warm"
+          ]
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "note": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "longName",
+        "folderId",
+        "content",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "longName": {
+          "type": "string"
+        },
+        "folderId": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "asset": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "longName",
+        "folderId",
+        "fileName",
+        "comments",
+        "mediaType",
+        "encoding",
+        "data",
+        "byteLength",
+        "sha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "longName": {
+          "type": "string"
+        },
+        "folderId": {
+          "type": "string"
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "comments": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string",
+          "pattern": "^[\\w.+-]+/[\\w.+-]+$"
+        },
+        "encoding": {
+          "enum": [
+            "base64"
+          ]
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 89478488
+        },
+        "byteLength": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 67108864
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}
